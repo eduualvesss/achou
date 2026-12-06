@@ -10,8 +10,11 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -49,6 +52,7 @@ public class FilterBatchEvaluationService {
     private final ShareServiceClient shareServiceClient;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
 
     public FilterBatchEvaluationService(
             FilterProperties properties,
@@ -61,7 +65,8 @@ public class FilterBatchEvaluationService {
             OfferQualityFilterEngine filterEngine,
             ShareServiceClient shareServiceClient,
             ObjectMapper objectMapper,
-            Clock clock
+            Clock clock,
+            PlatformTransactionManager transactionManager
     ) {
         this.properties = properties;
         this.lojaRepository = lojaRepository;
@@ -74,10 +79,31 @@ public class FilterBatchEvaluationService {
         this.shareServiceClient = shareServiceClient;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    @Transactional
     public FilterBatchResponse evaluateBatch(
+            FilterBatchRequest request,
+            String idempotencyKeyHeader,
+            String correlationIdHeader
+    ) {
+        final int maxAttempts = 3;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                return transactionTemplate.execute(status ->
+                        evaluateBatchInTransaction(request, idempotencyKeyHeader, correlationIdHeader));
+            } catch (DataIntegrityViolationException | CannotAcquireLockException ex) {
+                if (attempt == maxAttempts) {
+                    throw ex;
+                }
+                log.warn("Conflito concorrente no lote {} (tentativa {}/{}), tentando novamente...",
+                        request.batchId(), attempt, maxAttempts);
+            }
+        }
+        throw new IllegalStateException("Falha inesperada ao avaliar lote concorrente");
+    }
+
+    private FilterBatchResponse evaluateBatchInTransaction(
             FilterBatchRequest request,
             String idempotencyKeyHeader,
             String correlationIdHeader
@@ -193,6 +219,7 @@ public class FilterBatchEvaluationService {
 
         if (!offersToPersistByKey.isEmpty()) {
             ofertaRepository.saveAll(offersToPersistByKey.values());
+            ofertaRepository.flush();
         }
         if (!historyToInsert.isEmpty()) {
             historicoRepository.saveAll(historyToInsert);

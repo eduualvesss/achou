@@ -2,6 +2,7 @@ package com.ecommerce.filtros.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
 import java.util.List;
@@ -15,6 +16,7 @@ public record FilterBatchRequest(
         Instant collectedAt,
         String sourceInstance,
         @NotNull(message = "offers nao pode ser nulo")
+        @Size(max = 200, message = "Lote excede o limite maximo de 200 ofertas")
         List<UnifiedOfferDto> offers
 ) {
 }

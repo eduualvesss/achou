@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -230,6 +231,45 @@ class OfferQualityFilterEngineTest {
         );
         assertThat(outcome.rejectionReasons()).anyMatch(r -> r.startsWith("INSUFFICIENT_STOCK"));
         assertThat(outcome.rejectionReasons()).anyMatch(r -> r.startsWith("LOW_PRODUCT_RATING"));
+    }
+
+    @Test
+    void deveRejeitarUrlsSsrfLocalhostPrivadasCredenciaisEIpv6() {
+        List<String> ssrfUrls = List.of(
+                "http://localhost:8080/produtos",
+                "http://127.0.0.1:8081/api",
+                "http://10.0.0.5/admin",
+                "http://172.16.0.10/internal",
+                "http://192.168.0.1/router",
+                "http://100.64.0.1/cgnat",
+                "http://[::1]/loopback",
+                "http://[fd00::1]/ula",
+                "https://user:pass@amazon.com.br/dp/123",
+                "http://metadata.google.internal/computeMetadata/v1/"
+        );
+
+        for (String url : ssrfUrls) {
+            UnifiedOfferDto offer = buildOffer(
+                    RetailerId.AMAZON,
+                    DataSourceMode.REAL,
+                    new BigDecimal("1200.00"),
+                    new BigDecimal("2000.00"),
+                    new BigDecimal("40.00"),
+                    false,
+                    BigDecimal.ZERO,
+                    null,
+                    new BigDecimal("4.9"),
+                    true,
+                    20,
+                    true,
+                    url
+            );
+            OfferQualityFilterEngine.EvaluationOutcome outcome = engine.evaluate(
+                    offer, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now
+            );
+            assertThat(outcome.approved()).as("URL deve ser bloqueada: %s", url).isFalse();
+            assertThat(outcome.rejectionReasons()).contains("MISSING_OR_INVALID_AFFILIATE_URL");
+        }
     }
 
     private UnifiedOfferDto buildOffer(

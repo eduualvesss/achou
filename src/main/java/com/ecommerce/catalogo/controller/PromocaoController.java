@@ -38,8 +38,10 @@ public class PromocaoController {
 
     @GetMapping
     public List<PromocaoResponse> listar(@RequestParam(required = false) String produto,
-                                         @RequestParam(required = false) String cupom) {
-        return service.listar(produto, cupom).stream().map(PromocaoResponse::de).toList();
+                                         @RequestParam(required = false) String cupom,
+                                         @RequestParam(defaultValue = "0") int page,
+                                         @RequestParam(defaultValue = "200") int size) {
+        return service.listar(produto, cupom, page, size).stream().map(PromocaoResponse::de).toList();
     }
 
     @PatchMapping("/{id}/desativar")

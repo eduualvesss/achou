@@ -11,6 +11,7 @@ import com.ecommerce.catalogo.model.CatalogoProdutoId;
 import com.ecommerce.catalogo.model.Produto;
 import com.ecommerce.catalogo.repository.CatalogoProdutoRepository;
 import com.ecommerce.catalogo.repository.CatalogoRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,7 +40,16 @@ public class CatalogoService {
 
     @Transactional(readOnly = true)
     public List<CatalogoResponse> listar() {
-        return catalogoRepository.findAll().stream().map(this::toResponse).toList();
+        return listar(0, 200);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CatalogoResponse> listar(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 200));
+        return catalogoRepository.findAll(PageRequest.of(safePage, safeSize)).stream()
+                .map(this::toResponse)
+                .toList();
     }
 
     @Transactional

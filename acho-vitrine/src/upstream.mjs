@@ -30,6 +30,12 @@ export function resolveUpstreamConfig(env = process.env) {
     upstreamUrl,
     searchCollectUrl,
     apiKey: env.API_KEY?.trim() || env.FILTER_INTERNAL_API_KEY?.trim() || '',
+    searchApiKey:
+      env.SEARCH_API_KEY?.trim() ||
+      env.SEARCH_INTERNAL_API_KEY?.trim() ||
+      env.FILTER_INTERNAL_API_KEY?.trim() ||
+      env.API_KEY?.trim() ||
+      '',
     timeoutMs: parseBoundedMs(env.UPSTREAM_TIMEOUT_MS, 45000, 1000),
     collectTimeoutMs: parseBoundedMs(env.COLLECT_TIMEOUT_MS, 50000, 1000),
     collectCooldownMs: parseBoundedMs(env.COLLECT_COOLDOWN_MS, 90000, 0),

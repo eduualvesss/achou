@@ -5,6 +5,7 @@ import com.ecommerce.catalogo.exception.ConflitoException;
 import com.ecommerce.catalogo.exception.ProdutoInativoException;
 import com.ecommerce.catalogo.exception.RecursoNaoEncontradoException;
 import com.ecommerce.catalogo.exception.RegraDeNegocioException;
+import com.ecommerce.catalogo.model.Estoque;
 import com.ecommerce.catalogo.model.Produto;
 import com.ecommerce.catalogo.model.ProdutoDigital;
 import com.ecommerce.catalogo.model.ProdutoFisico;
@@ -12,6 +13,7 @@ import com.ecommerce.catalogo.repository.CatalogoProdutoRepository;
 import com.ecommerce.catalogo.repository.EstoqueRepository;
 import com.ecommerce.catalogo.repository.ProdutoRepository;
 import com.ecommerce.catalogo.repository.PromocaoRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,15 +66,27 @@ public class ProdutoService {
             }
             default -> throw new RegraDeNegocioException("tipoProduto inválido");
         };
-        return repository.save(produto);
+        Produto saved = repository.save(produto);
+        estoqueRepository.save(new Estoque(saved, 0));
+        return saved;
     }
 
     @Transactional(readOnly = true)
     public List<Produto> buscar(String busca) {
+        return buscar(busca, 0, 200);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Produto> buscar(String busca, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 200));
         if (busca == null || busca.isBlank()) {
-            return repository.findAll();
+            return repository.findAll(PageRequest.of(safePage, safeSize)).getContent();
         }
-        return repository.findByNomeContainingIgnoreCaseOrSkuContainingIgnoreCase(busca, busca);
+        return repository.findByNomeContainingIgnoreCaseOrSkuContainingIgnoreCase(busca, busca).stream()
+                .skip((long) safePage * safeSize)
+                .limit(safeSize)
+                .toList();
     }
 
     @Transactional(readOnly = true)

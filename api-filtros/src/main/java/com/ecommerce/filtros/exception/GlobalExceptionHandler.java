@@ -51,7 +51,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class, IllegalArgumentException.class})
     public ResponseEntity<ErroResposta> handleBadRequest(Exception ex, HttpServletRequest req) {
-        return build(HttpStatus.BAD_REQUEST, "Requisicao malformada", ex.getMessage(), req);
+        log.debug("Requisicao malformada em {}: {}", req.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.BAD_REQUEST, "Requisicao malformada",
+                "Corpo ou parametro de requisicao invalido", req);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -61,17 +63,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErroResposta> handleNotFoundResource(NoResourceFoundException ex, HttpServletRequest req) {
-        return build(HttpStatus.NOT_FOUND, "Rota ou recurso nao encontrado", ex.getMessage(), req);
+        return build(HttpStatus.NOT_FOUND, "Rota ou recurso nao encontrado", "Endpoint nao encontrado", req);
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ErroResposta> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex, HttpServletRequest req) {
-        return build(HttpStatus.METHOD_NOT_ALLOWED, "Metodo HTTP nao suportado", ex.getMessage(), req);
+        return build(HttpStatus.METHOD_NOT_ALLOWED, "Metodo HTTP nao suportado", "Metodo HTTP nao suportado para esta rota", req);
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ErroResposta> handleUnsupportedMedia(HttpMediaTypeNotSupportedException ex, HttpServletRequest req) {
-        return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Content-Type nao suportado", ex.getMessage(), req);
+        return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Content-Type nao suportado", "Tipo de midia nao suportado", req);
     }
 
     @ExceptionHandler(Exception.class)

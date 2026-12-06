@@ -41,6 +41,7 @@ public class FilterProperties {
 
     public static class Security {
         private String internalApiKey = "";
+        private boolean requireKey = false;
 
         public String getInternalApiKey() {
             return internalApiKey;
@@ -48,6 +49,14 @@ public class FilterProperties {
 
         public void setInternalApiKey(String internalApiKey) {
             this.internalApiKey = internalApiKey;
+        }
+
+        public boolean isRequireKey() {
+            return requireKey;
+        }
+
+        public void setRequireKey(boolean requireKey) {
+            this.requireKey = requireKey;
         }
     }
 

@@ -84,8 +84,10 @@ public class BuscaOfertaController {
                 }
             }
         }
+        int paginaSegura = Math.max(1, Math.min(pagina, 100));
+        int limiteSeguro = Math.max(1, Math.min(limite, 50));
         return new SearchCriteria(
-                termo, categoria, descontoMin, precoMax, selectedStores, deduplicarEntreLojas, pagina, limite);
+                termo, categoria, descontoMin, precoMax, selectedStores, deduplicarEntreLojas, paginaSegura, limiteSeguro);
     }
 }
 

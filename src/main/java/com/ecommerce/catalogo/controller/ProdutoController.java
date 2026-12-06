@@ -30,8 +30,12 @@ public class ProdutoController {
     }
 
     @GetMapping
-    public List<ProdutoResponse> listar(@RequestParam(required = false) String busca) {
-        return service.buscar(busca).stream().map(ProdutoResponse::de).toList();
+    public List<ProdutoResponse> listar(
+            @RequestParam(required = false) String busca,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "200") int size
+    ) {
+        return service.buscar(busca, page, size).stream().map(ProdutoResponse::de).toList();
     }
 
     @GetMapping("/{sku}")

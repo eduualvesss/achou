@@ -68,10 +68,19 @@ public class PromocaoService {
 
     @Transactional(readOnly = true)
     public List<Promocao> listar(String produto, String cupom) {
+        return listar(produto, cupom, 0, 200);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Promocao> listar(String produto, String cupom, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 200));
         return promocaoRepository.findAll().stream()
                 .filter(p -> produto == null || produto.isBlank() || produto.equals(p.getSkuProduto()))
                 .filter(p -> cupom == null || cupom.isBlank()
                         || (p instanceof CupomPromocional c && c.getCodigo().equalsIgnoreCase(cupom.trim())))
+                .skip((long) safePage * safeSize)
+                .limit(safeSize)
                 .toList();
     }
 
