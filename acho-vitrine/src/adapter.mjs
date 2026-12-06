@@ -37,7 +37,7 @@ export function parseMoney(v) {
 }
 
 // Identificadores de RetailerId do back-end → nome curto exibido na vitrine.
-const retailers = {SHOPEE: 'Shopee', ALIEXPRESS: 'AliExpress', MERCADO_LIVRE: 'Mercado Livre', MERCADOLIVRE: 'Mercado Livre', AMAZON: 'Amazon', MAGALU: 'Magalu', MAGAZINE_LUIZA: 'Magalu', KABUM: 'KaBuM!', CASAS_BAHIA: 'Casas Bahia', AMERICANAS: 'Americanas', NETSHOES: 'Netshoes'};
+const retailers = {SHOPEE: 'Shopee', ALIEXPRESS: 'AliExpress', MERCADO_LIVRE: 'Mercado Livre', MERCADOLIVRE: 'Mercado Livre', AMAZON: 'Amazon', MAGALU: 'Magalu', MAGAZINE_LUIZA: 'Magalu', KABUM: 'KaBuM!', CASAS_BAHIA: 'Casas Bahia', AMERICANAS: 'Americanas', NETSHOES: 'Netshoes', SAMSUNG: 'Samsung', MOTOROLA: 'Motorola', ACER: 'Acer', ELECTROLUX: 'Electrolux', POLISHOP: 'Polishop', OSTER: 'Oster', PHILCO: 'Philco'};
 export function storeName(v) {
   const t = text(v);
   if (!t) return undefined;

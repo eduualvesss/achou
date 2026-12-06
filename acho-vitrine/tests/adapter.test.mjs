@@ -225,3 +225,13 @@ test('risco ALTO quando APPROVED sem histórico, vendedor não oficial e sinais 
   assert.match(offers[0].riskReason, /avaliação no limite mínimo/);
   assert.equal(offers[1].risk, 'MODERADO');
 });
+
+test('mapeia as 7 lojas oficiais publicas VTEX para nomes curtos da vitrine', () => {
+  assert.equal(storeName('SAMSUNG'), 'Samsung');
+  assert.equal(storeName('MOTOROLA'), 'Motorola');
+  assert.equal(storeName('ACER'), 'Acer');
+  assert.equal(storeName('ELECTROLUX'), 'Electrolux');
+  assert.equal(storeName('POLISHOP'), 'Polishop');
+  assert.equal(storeName('OSTER'), 'Oster');
+  assert.equal(storeName('PHILCO'), 'Philco');
+});

@@ -1,4 +1,4 @@
-# Dockerfile — Vitrine Pública Achôu (Node.js 22 sem dependências externas)
+# Dockerfile — Vitrine Pública Achô (Node.js 22 sem dependências externas)
 FROM node:22-alpine
 WORKDIR /app
 

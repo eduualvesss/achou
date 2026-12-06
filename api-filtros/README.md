@@ -1,6 +1,6 @@
 # API de Filtragem de Promoções (`api-filtros-promocoes`)
 
-Serviço 2 do pipeline **Achôu** (`Busca -> Filtros -> Banco de Dados -> Vitrine / Compartilhamento`), construído em **Java 25 LTS + Spring Boot 3.5.16 + Spring Data JPA + Flyway**.
+Serviço 2 do pipeline **Achô** (`Busca -> Filtros -> Banco de Dados -> Vitrine / Compartilhamento`), construído em **Java 25 LTS + Spring Boot 3.5.16 + Spring Data JPA + Flyway**.
 
 ## Responsabilidades no Pipeline
 1. Receber lotes normalizados (`UnifiedOffer`) da API de Busca (`POST /api/v1/filter/offers:evaluate-batch`), autenticando `X-Internal-Api-Key` e garantindo idempotência via `X-Idempotency-Key`.

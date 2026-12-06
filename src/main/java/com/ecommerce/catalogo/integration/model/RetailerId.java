@@ -17,7 +17,14 @@ public enum RetailerId {
     KABUM("KaBuM!"),
     CASAS_BAHIA("Casas Bahia"),
     AMERICANAS("Americanas"),
-    NETSHOES("Netshoes");
+    NETSHOES("Netshoes"),
+    SAMSUNG("Samsung Brasil"),
+    MOTOROLA("Motorola Brasil"),
+    ACER("Acer Brasil"),
+    ELECTROLUX("Electrolux"),
+    POLISHOP("Polishop"),
+    OSTER("Oster"),
+    PHILCO("Philco");
 
     private final String displayName;
 
@@ -38,6 +45,9 @@ public enum RetailerId {
             case "MERCADOLIVRE", "MLB" -> MERCADO_LIVRE;
             case "CASASBAHIA" -> CASAS_BAHIA;
             case "MAGAZINELUIZA" -> MAGALU;
+            case "SAMSUNG_BR" -> SAMSUNG;
+            case "MOTOROLA_BR" -> MOTOROLA;
+            case "ACER_BR" -> ACER;
             default -> Arrays.stream(values())
                     .filter(r -> r.name().equals(normalized))
                     .findFirst()

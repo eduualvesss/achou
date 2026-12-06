@@ -385,5 +385,97 @@ class RetailerConnectorsUnitTest {
         assertThat(offer.coupon().code()).isEqualTo("CAFE10");
         assertThat(offer.urlAffiliate()).isEqualTo("https://redir.lomadee.com/v2/deeplink?id=23551100");
     }
+
+    @Test
+    void vtexPublicConnectorDeveAceitarHttp206FiltrarGarantiaExtrairPixParcelasEConverterSentinelaEstoque() {
+        IntegrationProperties.VtexStore samsungCfg = properties.getRetailers().getSamsung();
+        samsungCfg.setEnabled(true);
+        samsungCfg.setSandboxMode(false);
+        samsungCfg.setBaseUrl("https://shop.samsung.com/br");
+        samsungCfg.setDefaultCategory("CELULARES");
+        samsungCfg.setOfficialSellerName("Samsung Loja Oficial");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String vtexResponse = """
+                [
+                  {
+                    "productId": "999001",
+                    "productName": "Garantia Estendida Smartphone 12 meses",
+                    "link": "/garantia-estendida/p",
+                    "items": [
+                      {
+                        "itemId": "1",
+                        "sellers": [{ "sellerDefault": true, "commertialOffer": { "Price": 99.90, "ListPrice": 299.90, "AvailableQuantity": 100, "IsAvailable": true } }]
+                      }
+                    ]
+                  },
+                  {
+                    "productId": "9531",
+                    "productName": "Tablet Samsung Galaxy Tab S10 Lite WiFi 256GB",
+                    "link": "http://shop.samsung.com.br/galaxy-tab-s10-lite-256gb-wifi/p",
+                    "categories": ["/Mobile/Tablet/Galaxy Tab S/"],
+                    "items": [
+                      {
+                        "itemId": "11933",
+                        "ean": "7892509145176",
+                        "images": [{ "imageUrl": "http://samsungbrshop.vteximg.com.br/arquivos/ids/281258/tab.jpg" }],
+                        "sellers": [
+                          {
+                            "sellerId": "1",
+                            "sellerDefault": true,
+                            "commertialOffer": {
+                              "Price": 3199.00,
+                              "ListPrice": 4099.00,
+                              "AvailableQuantity": 99999,
+                              "IsAvailable": true,
+                              "Installments": [
+                                { "Value": 177.72, "InterestRate": 0, "NumberOfInstallments": 18, "PaymentSystemName": "Visa" },
+                                { "Value": 2943.08, "TotalValuePlusInterestRate": 2943.08, "InterestRate": 0, "NumberOfInstallments": 1, "PaymentSystemName": "Pix", "PaymentSystemGroupName": "instantPaymentPaymentGroup" }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+                """;
+
+        server.expect(requestTo(startsWith("https://shop.samsung.com/br/api/catalog_system/pub/products/search")))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.PARTIAL_CONTENT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(vtexResponse));
+
+        VtexPublicRetailerConnector connector = new VtexPublicRetailerConnector(
+                RetailerId.SAMSUNG, samsungCfg, properties, resilience, normalizer, deduplicator,
+                fixedClock, builder.build(), objectMapper);
+
+        assertThat(connector.checkHealth().operationalStatus()).isEqualTo("UP_REAL");
+
+        List<UnifiedOffer> offers = connector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.SAMSUNG), true, 1, 10));
+
+        server.verify();
+        assertThat(offers).hasSize(1);
+        UnifiedOffer offer = offers.get(0);
+        assertThat(offer.retailer()).isEqualTo(RetailerId.SAMSUNG);
+        assertThat(offer.dataSourceMode()).isEqualTo(DataSourceMode.REAL);
+        assertThat(offer.externalId()).isEqualTo("9531");
+        assertThat(offer.eanGtin()).isEqualTo("7892509145176");
+        assertThat(offer.category().canonicalCategory()).isEqualTo("CELULARES");
+        assertThat(offer.pricing().currentPrice()).isEqualByComparingTo("3199.00");
+        assertThat(offer.pricing().originalPrice()).isEqualByComparingTo("4099.00");
+        assertThat(offer.pricing().pixOrCashPrice()).isEqualByComparingTo("2943.08");
+        assertThat(offer.pricing().installmentText()).isEqualTo("18x de R$ 177,72 sem juros");
+        assertThat(offer.imageUrl()).startsWith("https://");
+        assertThat(offer.urlOriginal()).startsWith("https://");
+        assertThat(offer.urlAffiliate()).contains("utm_source=acho");
+        assertThat(offer.seller().isOfficialStore()).isTrue();
+        assertThat(offer.stock().inStock()).isTrue();
+        assertThat(offer.stock().availableQuantity()).isNull();
+    }
 }
 

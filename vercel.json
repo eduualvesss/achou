@@ -1,9 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
-    "achou-vitrine": {
+    "acho-vitrine": {
       "runtime": "container",
-      "root": "achou-vitrine/",
+      "root": "acho-vitrine/",
       "entrypoint": "Dockerfile",
       "bindings": [
         {
@@ -11,6 +11,12 @@
           "service": "api-filtros",
           "format": "url",
           "env": "FILTER_SERVICE_URL"
+        },
+        {
+          "type": "service",
+          "service": "api-busca",
+          "format": "url",
+          "env": "SEARCH_SERVICE_URL"
         }
       ]
     },
@@ -92,7 +98,7 @@
     },
     {
       "source": "/(.*)",
-      "destination": { "service": "achou-vitrine" }
+      "destination": { "service": "acho-vitrine" }
     }
   ]
 }

@@ -120,6 +120,34 @@ class FilterServiceContractTest {
         assertThat(outcome.errorMessage()).isNotBlank();
     }
 
+    @Test
+    void deveExecutarRetryCurtoEm503QuandoRetryMaxAttemptsForMaiorQueUm() {
+        properties.getFilterApi().setRetryMaxAttempts(2);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        server.expect(requestTo("http://localhost:8081/api/v1/filter/offers:evaluate-batch"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        String okResp = """
+                {
+                  "batchId": "b-retry-ok",
+                  "processedAt": "2026-10-29T23:50:05Z",
+                  "summary": { "received": 1, "approved": 1, "rejected": 0 },
+                  "results": []
+                }
+                """;
+        server.expect(requestTo("http://localhost:8081/api/v1/filter/offers:evaluate-batch"))
+                .andRespond(withSuccess(okResp, MediaType.APPLICATION_JSON));
+
+        FilterServiceClient client = new FilterServiceClient(properties, builder, fixedClock, "catalogo-promocoes");
+        FilterDispatchOutcome outcome = client.dispatchBatch(List.of(sampleOffer()), "corr-retry");
+
+        server.verify();
+        assertThat(outcome.status()).isEqualTo("SENT");
+        assertThat(outcome.approvedCount()).isEqualTo(1);
+    }
+
     private UnifiedOffer sampleOffer() {
         Instant now = fixedClock.instant();
         return new UnifiedOffer(

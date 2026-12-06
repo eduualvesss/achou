@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Achôu — identidade v3
+   Achô — identidade v3
    Verde-lima é a cor protagonista; o roxo (ameixa) entra como contraste do
    verde e como elemento de destaque (textos, preços, ícones), nunca como
    superfície dominante. Base neutra off-white para dar respiro às ofertas.
@@ -59,7 +59,7 @@ img{max-width:100%}
 .site-header.scrolled{border-color:var(--line);box-shadow:0 8px 24px -18px rgb(31 19 36/.35)}
 .nav{display:flex;align-items:center;gap:28px;min-height:80px}
 .brand{display:inline-flex;align-items:center;flex-shrink:0;text-decoration:none}
-.brand img{width:190px;height:auto;display:block;transition:transform .35s var(--spring)}
+.brand img{width:172px;height:auto;display:block;transition:transform .35s var(--spring)}
 .brand:hover img{transform:rotate(-2deg) scale(1.03)}
 .search{flex:1;display:flex;align-items:center;gap:10px;background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:6px 8px 6px 18px;color:var(--plum);transition:border-color .2s,box-shadow .25s}
 .search:hover{border-color:var(--line-2)}
@@ -114,7 +114,12 @@ img{max-width:100%}
 .hero-art{animation:pop-in 1s .2s var(--spring) backwards}
 
 /* ── Status da fonte ─────────────────────────────────────────────────────── */
-.status{display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);padding:8px 16px;border-radius:999px;margin:22px 0 4px;box-shadow:var(--shadow-sm);animation:fade-in .5s var(--ease)}
+.status-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 4px}
+.status{display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);padding:8px 16px;border-radius:999px;margin:0;box-shadow:var(--shadow-sm);animation:fade-in .5s var(--ease)}
+.refresh-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);background:var(--surface);color:var(--plum);border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:700;box-shadow:var(--shadow-sm);transition:border-color .2s,background .2s,transform .2s}
+.refresh-btn:hover{border-color:var(--plum);background:var(--plum-50)}
+.refresh-btn:disabled{opacity:.65;cursor:wait}
+.refresh-btn.spinning .ico{animation:spin .8s linear infinite}
 .status .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--muted)}
 .status.loading .dot{background:transparent;border:2px solid var(--line-2);border-top-color:var(--plum);width:12px;height:12px;animation:spin .8s linear infinite}
 .status.live .dot{background:#2fae48;box-shadow:0 0 0 0 rgb(47 174 72/.5);animation:pulse-green 2s infinite}

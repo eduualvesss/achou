@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Achôu — curadoria de ofertas para comprar com informação.">
+<meta name="description" content="Achô — curadoria inteligente de ofertas em tempo real para comprar com informação.">
 <meta name="theme-color" content="#b7ff3c">
-<title>Achôu. | Seu próximo achado</title>
+<title>Achô. | Seu próximo achado</title>
 <link rel="icon" href="/images/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
@@ -15,7 +15,7 @@
 
 <header class="site-header" id="siteHeader">
   <div class="nav wrap">
-    <a class="brand" href="/"><img src="/images/logo.svg" alt="Achôu — ofertas e promoções" width="205" height="68"></a>
+    <a class="brand" href="/"><img src="/images/logo.svg?v=2" alt="Achô — ofertas e promoções" width="172" height="68"></a>
     <label class="search">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="search" placeholder="O que você quer achar hoje?" aria-label="Buscar ofertas" autocomplete="off" enterkeyhint="search">
@@ -34,7 +34,7 @@
   <section class="hero" aria-labelledby="heroTitle">
     <div class="hero-copy">
       <p class="eyebrow"><span class="pulse" aria-hidden="true"></span>CURADORIA INTELIGENTE DE OFERTAS</p>
-      <h1 id="heroTitle"><span class="h1-line">Achou,</span><span class="h1-line"><em>economizou!</em></span></h1>
+      <h1 id="heroTitle"><span class="h1-line">Achô,</span><span class="h1-line"><em>economizou!</em></span></h1>
       <p class="lead">As melhores oportunidades em um só lugar. Compare, descubra e compre com inteligência.</p>
       <div class="hero-actions">
         <a class="btn btn-plum" href="#vitrine">Explorar ofertas <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
@@ -66,7 +66,10 @@
     </div>
   </section>
 
-  <p id="mode" role="status" class="status loading"><span class="dot"></span><span>Buscando as ofertas coletadas…</span></p>
+  <div class="status-row">
+    <p id="mode" role="status" class="status loading"><span class="dot"></span><span>Buscando as ofertas coletadas…</span></p>
+    <button id="refreshNow" class="refresh-btn" type="button" title="Acionar coleta em tempo real nas lojas"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span>Atualizar agora</span></button>
+  </div>
 
   <nav class="category-bar" id="categories" aria-label="Categorias">
     <span class="sk sk-chip"></span><span class="sk sk-chip"></span><span class="sk sk-chip"></span><span class="sk sk-chip"></span><span class="sk sk-chip"></span>
@@ -124,10 +127,10 @@
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div>
-      <span class="brand footer-brand"><img src="/images/logo.svg" alt="Achôu — ofertas e promoções" width="170" height="57"></span>
+      <span class="brand footer-brand"><img src="/images/logo.svg?v=2" alt="Achô — ofertas e promoções" width="144" height="57"></span>
       <p class="footer-tag">Encontrar é bom. <em>Escolher bem é melhor.</em></p>
     </div>
-    <p class="footer-note">A Achôu não realiza vendas. Preços e disponibilidade podem mudar na loja.</p>
+    <p class="footer-note">O Achô não realiza vendas. Preços e disponibilidade podem mudar na loja.</p>
   </div>
 </footer>
 

@@ -150,7 +150,8 @@ public class FilterBatchEvaluationService {
             }
 
             PriceStatisticsCalculator.PriceHistoryStats historyStats = priceCalculator.computeStats(offerHistory, cutoff30d);
-            OfferQualityFilterEngine.EvaluationOutcome outcome = filterEngine.evaluate(offer, storeConfig, historyStats, now);
+            OfferQualityFilterEngine.EvaluationOutcome outcome = evaluateWithPromoContinuity(
+                    offer, existingOffer, storeConfig, historyStats, now);
 
             if (outcome.approved()) {
                 approvedCount++;
@@ -214,6 +215,49 @@ public class FilterBatchEvaluationService {
 
         persistBatchAudit(loteUuid, request, idempotencyKey, correlationId, shareStatus, response, auditItems, now);
         return response;
+    }
+
+    private OfferQualityFilterEngine.EvaluationOutcome evaluateWithPromoContinuity(
+            UnifiedOfferDto offer,
+            OfertaExterna existingOffer,
+            LojaParceira storeConfig,
+            PriceStatisticsCalculator.PriceHistoryStats historyStats,
+            Instant now
+    ) {
+        boolean isSandboxBlocked = properties.getRules().isBlockSandboxOffers()
+                && (offer.dataSourceMode() != null ? offer.dataSourceMode() : DataSourceMode.REAL) == DataSourceMode.SANDBOX;
+        boolean storeActive = storeConfig == null || storeConfig.isAtiva();
+        boolean inStockNow = offer.stock() != null && offer.stock().inStock();
+        boolean notInflatedOriginal = existingOffer != null
+                && (existingOffer.getPrecoOriginal() == null
+                || (offer.pricing() != null && offer.pricing().originalPrice() != null
+                && offer.pricing().originalPrice().compareTo(existingOffer.getPrecoOriginal()) <= 0));
+        boolean unchangedApprovedPromo = existingOffer != null
+                && existingOffer.getStatusFiltro() == FilterStatus.APPROVED
+                && Objects.equals(existingOffer.getHashConteudo(), offer.contentHash())
+                && !isSandboxBlocked
+                && storeActive
+                && inStockNow
+                && notInflatedOriginal;
+
+        if (unchangedApprovedPromo) {
+            BigDecimal effectiveCost = priceCalculator.computeEffectiveCostBrl(offer, now);
+            BigDecimal priceWithCoupon = priceCalculator.computePriceWithCoupon(offer, now);
+            BigDecimal preservedScore = existingOffer.getScoreQualidade() != null
+                    ? existingOffer.getScoreQualidade()
+                    : BigDecimal.valueOf(70.00).setScale(2, RoundingMode.HALF_UP);
+            return new OfferQualityFilterEngine.EvaluationOutcome(
+                    true,
+                    FilterStatus.APPROVED,
+                    preservedScore,
+                    effectiveCost,
+                    priceWithCoupon,
+                    existingOffer.getDescontoRealCalculado(),
+                    existingOffer.isDescontoRealVerificado(),
+                    List.of()
+            );
+        }
+        return filterEngine.evaluate(offer, storeConfig, historyStats, now);
     }
 
     private Map<String, LojaParceira> loadStoreMap() {

@@ -69,7 +69,7 @@ class FilterApiIntegrationTest {
         mockMvc.perform(get("/api/v1/filter/stores")
                         .header("X-Internal-Api-Key", "secret-filter-test-key"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(9)));
+                .andExpect(jsonPath("$", hasSize(16)));
 
         // 3. Primeiro lote: envia oferta valida em modo REAL -> deve aprovar e persistir
         Instant now = Instant.now();
@@ -204,6 +204,37 @@ class FilterApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.summary.approved").value(1))
                 .andExpect(jsonPath("$.results[0].realDiscountVerified").value(true));
+
+        // 8. Quarta coleta da mesma oferta aprovada em andamento (mesmo contentHash e sem inflacao de originalPrice)
+        // deve manter APPROVED e renovar expiraEm, sem reprovar falsamente por mediana == preco promocional
+        Instant later = now.plusSeconds(600);
+        UnifiedOfferDto ongoingPromo = sampleRealOffer(
+                "SHP-IT-001",
+                new BigDecimal("149.90"),
+                new BigDecimal("299.90"),
+                new BigDecimal("50.02"),
+                "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+                later
+        );
+        FilterBatchRequest batch4 = new FilterBatchRequest(
+                "batch-" + UUID.randomUUID(),
+                later,
+                "catalogo-promocoes",
+                List.of(ongoingPromo)
+        );
+        mockMvc.perform(post("/api/v1/filter/offers:evaluate-batch")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .header("X-Idempotency-Key", "idem-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(batch4)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.approved").value(1))
+                .andExpect(jsonPath("$.results[0].status").value("APPROVED"));
+
+        assertThat(ofertaRepository.findByIdLojaAndIdExterno("SHOPEE", "SHP-IT-001"))
+                .isPresent()
+                .get()
+                .satisfies(o -> assertThat(o.getExpiraEm()).isAfter(now.plusSeconds(21600)));
     }
 
     @Test

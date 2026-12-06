@@ -1,4 +1,4 @@
-# Multi-stage Dockerfile — API de Catálogo e Busca de Promoções (Achôu — Serviço 1)
+# Multi-stage Dockerfile — API de Catálogo e Busca de Promoções (Achô — Serviço 1)
 FROM maven:3.9-eclipse-temurin-25-alpine AS build
 WORKDIR /app
 

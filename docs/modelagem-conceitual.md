@@ -1,6 +1,6 @@
-# Modelagem Conceitual de Dados — Achôu (API de Gestão, Busca e Filtros)
+# Modelagem Conceitual de Dados — Achô (API de Gestão, Busca e Filtros)
 
-Este documento apresenta o **Modelo Conceitual (MER / DER)** do banco de dados do projeto **Achôu**, derivado diretamente das entidades JPA em `src/main/java/com/ecommerce/catalogo/model/` e `api-filtros/src/main/java/com/ecommerce/filtros/model/`, consolidando também as especificações de [pendencias-outros-servicos.md](pendencias-outros-servicos.md) e [arquitetura-banco-filtros.md](arquitetura-banco-filtros.md).
+Este documento apresenta o **Modelo Conceitual (MER / DER)** do banco de dados do projeto **Achô**, derivado diretamente das entidades JPA em `src/main/java/com/ecommerce/catalogo/model/` e `api-filtros/src/main/java/com/ecommerce/filtros/model/`, consolidando também as especificações de [pendencias-outros-servicos.md](pendencias-outros-servicos.md) e [arquitetura-banco-filtros.md](arquitetura-banco-filtros.md).
 
 ---
 

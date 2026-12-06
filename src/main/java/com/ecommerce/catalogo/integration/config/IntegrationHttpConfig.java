@@ -37,7 +37,7 @@ public class IntegrationHttpConfig {
 
     @Bean(destroyMethod = "shutdown")
     public ExecutorService connectorSearchExecutor() {
-        return Executors.newFixedThreadPool(9);
+        return Executors.newFixedThreadPool(16);
     }
 }
 

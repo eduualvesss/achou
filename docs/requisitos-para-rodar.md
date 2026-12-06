@@ -7,7 +7,7 @@
 > 2. **Contagem de endpoints originais:** O `.md` (linha 85) mencionou "17 endpoints", mas a soma real dos 5 controllers originais no código é de **20 endpoints** (`ProdutoController.java`: 5, `PrecoFinalController.java`: 1, `PromocaoController.java`: 5, `EstoqueController.java`: 3, `CatalogoController.java`: 6). Com a expansão desta branch (`feat/expansao-busca`), foram adicionados **9 novos endpoints** em `LojaConectorController` (`/lojas`, 6 rotas) e `BuscaOfertaController` (`/ofertas`, 3 rotas), totalizando **29 endpoints REST** + `/actuator/health`.
 > 3. **Contagem de tabelas JPA:** O `.md` (linha 128) citou "8 tabelas", mas o modelo JPA real em `src/main/java/com/ecommerce/catalogo/model/` mapeia **10 tabelas** (`produto`, `produto_fisico`, `produto_digital`, `promocao`, `desconto_percentual`, `desconto_quantidade`, `cupom_promocional`, `estoque`, `catalogo`, `catalogo_produto`).
 >
-> **Premissa Verificada sobre os Demais Serviços:** Os requisitos de runtime/portas para os serviços do ecossistema Achôu seguem o contrato arquitetural estabelecido em `.env.example`, `docker-compose.yml` e [pendencias-outros-servicos.md](pendencias-outros-servicos.md). A **API de Filtros** (`api-filtros/`) e a **Vitrine Achôu** (`achou-vitrine/`) já residem neste repositório; apenas a **API de Compartilhamento** permanece em repositório irmão opcional (`--profile share`).
+> **Premissa Verificada sobre os Demais Serviços:** Os requisitos de runtime/portas para os serviços do ecossistema Achô seguem o contrato arquitetural estabelecido em `.env.example`, `docker-compose.yml` e [pendencias-outros-servicos.md](pendencias-outros-servicos.md). A **API de Filtros** (`api-filtros/`) e a **Vitrine Achô** (`acho-vitrine/`) já residem neste repositório; apenas a **API de Compartilhamento** permanece em repositório irmão opcional (`--profile share`).
 
 ---
 
@@ -180,7 +180,7 @@
 # 1. Copie .env.example para .env e defina POSTGRES_PASSWORD
 Copy-Item .env.example .env
 
-# 2. Suba o ecossistema principal (PostgreSQL, Redis, API de Busca, API de Filtros e Vitrine Achôu):
+# 2. Suba o ecossistema principal (PostgreSQL, Redis, API de Busca, API de Filtros e Vitrine Achô):
 docker compose up -d --build
 
 # 3. (Opcional, quando ../api-compartilhamento estiver disponível) Inclua a API de Compartilhamento:

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Converte DATABASE_URL / POSTGRES_URL / PG* (Neon/Vercel) para JDBC PostgreSQL + Flyway unpooled.
+# Converte DATABASE_URL / POSTGRES_URL / PG* (Supabase / PostgreSQL externo) para JDBC PostgreSQL + Flyway unpooled/session.
 set -eu
 
 pg_url_to_jdbc() {
@@ -22,8 +22,20 @@ pg_url_to_jdbc() {
   if [ -n "$query" ]; then
     query="$(printf '%s' "$query" | sed 's/channel_binding=/channelBinding=/g')"
   fi
+  host_only="${host_db%%/*}"
+  host_only="${host_only%%:*}"
+  case "$host_only" in
+    localhost|127.0.0.1|postgres|acho-postgres|db) ;;
+    *)
+      case "$query" in
+        *sslmode=*) ;;
+        "") query="sslmode=require" ;;
+        *) query="${query}&sslmode=require" ;;
+      esac
+      ;;
+  esac
   case "$host_db" in
-    *-pooler*)
+    *-pooler*|*.pooler.*:6543/*|*:6543/*)
       case "$query" in
         *prepareThreshold=*) ;;
         "") query="prepareThreshold=0" ;;
@@ -78,7 +90,7 @@ if [ -z "${FILTER_DB_URL:-}" ] && [ -z "${DB_URL:-}" ]; then
       [ -n "$url_pass" ] && export FILTER_DB_PASSWORD="$url_pass"
     fi
   elif [ -n "${PGHOST:-}" ]; then
-    export FILTER_DB_URL="jdbc:postgresql://${PGHOST}:${PGPORT:-5432}/${PGDATABASE:-neondb}?sslmode=require"
+    export FILTER_DB_URL="jdbc:postgresql://${PGHOST}:${PGPORT:-5432}/${PGDATABASE:-postgres}?sslmode=require"
     [ -z "${FILTER_DB_USERNAME:-}" ] && [ -z "${DB_USERNAME:-}" ] && [ -n "${PGUSER:-}" ] && export FILTER_DB_USERNAME="$PGUSER"
     [ -z "${FILTER_DB_PASSWORD:-}" ] && [ -z "${DB_PASSWORD:-}" ] && [ -n "${PGPASSWORD:-}" ] && export FILTER_DB_PASSWORD="$PGPASSWORD"
   fi

@@ -7,11 +7,21 @@ const POLL_MS=60000;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 const calm=()=>motion.matches;
 
-const state={items:[],category:'',hot:false,savedOnly:false,limit:PAGE,mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:''};
+const state={items:[],category:'',hot:false,savedOnly:false,limit:PAGE,mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,collection:null,pollCount:0};
 const cache=new Map();      // id -> {sig, el}: reaproveita cards para não piscar nem recarregar imagens
 const vtNames=new Map();    // id -> view-transition-name estável
+const SAVED_KEY='acho:saved';
+const LEGACY_SAVED_KEY=['ach','ou:saved'].join('');
 let saved=new Set();
-try{const value=JSON.parse(localStorage.getItem('achou:saved')||'[]');if(Array.isArray(value))saved=new Set(value.filter(x=>typeof x==='string'))}catch{}
+try{
+  let raw=localStorage.getItem(SAVED_KEY);
+  if(!raw){
+    const legacy=localStorage.getItem(LEGACY_SAVED_KEY);
+    if(legacy){raw=legacy;localStorage.setItem(SAVED_KEY,legacy);localStorage.removeItem(LEGACY_SAVED_KEY)}
+  }
+  const value=JSON.parse(raw||'[]');
+  if(Array.isArray(value))saved=new Set(value.filter(x=>typeof x==='string'));
+}catch{}
 
 const riskLabels={BAIXO:'Baixo risco',MODERADO:'Risco moderado',ALTO:'Alto risco',INDETERMINADO:'Risco indeterminado'};
 const drawings={headphones:'<path d="M9 29v-5a15 15 0 0 1 30 0v5"/><rect x="7" y="25" width="9" height="15" rx="4"/><rect x="32" y="25" width="9" height="15" rx="4"/>',watch:'<rect x="15" y="13" width="18" height="22" rx="5"/><path d="M19 13V4h10v9M19 35v9h10v-9M24 18v7l4 3"/>',keyboard:'<rect x="3" y="13" width="42" height="23" rx="4"/><path d="M8 20h32M8 26h32M13 31h22"/>',coffee:'<path d="M11 9h26v33H11zM16 15h16M18 25h12v9H18zM24 19v5"/>',gamepad:'<path d="M12 14h24c7 0 12 18 7 22-4 4-9-6-13-6H18c-4 0-9 10-13 6-5-4 0-22 7-22zM10 23h12M16 17v12M33 20h1M39 25h1"/>',shoe:'<path d="M5 28l13-2 6-15 8 13 11 6v9H5zM5 34h38M22 22l7 4M19 26l7 4"/>',bottle:'<rect x="14" y="15" width="20" height="27" rx="5"/><path d="M19 15V6h10v9M18 25h12M18 30h12"/>',monitor:'<rect x="4" y="7" width="40" height="28" rx="3"/><path d="M24 35v7M14 42h20"/>',tag:'<path d="M6 9h19l17 17-17 16L6 25z"/><circle cx="15" cy="18" r="3"/>'};
@@ -208,7 +218,7 @@ dialog.addEventListener('click',e=>{if(e.target===dialog)closeDetail()});
 $('close').addEventListener('click',closeDetail);
 
 /* ── Salvos e feedback ───────────────────────────────────────────────────── */
-function persist(){try{localStorage.setItem('achou:saved',JSON.stringify([...saved]))}catch{}$('count').textContent=saved.size;$('saved').classList.toggle('has-items',saved.size>0)}
+function persist(){try{localStorage.setItem(SAVED_KEY,JSON.stringify([...saved]))}catch{}$('count').textContent=saved.size;$('saved').classList.toggle('has-items',saved.size>0)}
 function toggleSave(o){
   const on=!saved.has(o.id);on?saved.add(o.id):saved.delete(o.id);
   persist();replay($('count'),'bump');
@@ -342,31 +352,98 @@ function stats(animate){
 }
 function setStatus(kind,text){const s=$('mode');s.className='status '+kind;s.replaceChildren(el('span','dot'),el('span','',text))}
 
-/* ── Dados: carga inicial, atualização ao vivo e contagem regressiva ─────── */
+/* ── Dados: carga inicial, coleta em tempo real e contagem regressiva ───── */
 async function fetchOffers(){
-  const res=await fetch('/api/offers',{headers:{Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(12000)});
+  const res=await fetch('/api/offers',{headers:{Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(45000)});
   if(!res.ok)throw Error('HTTP '+res.status);
   const data=await res.json();
   if(!Array.isArray(data.offers))throw Error('formato');
   return data;
 }
+async function requestCollect({force=false,termo=''}={}){
+  const q=new URLSearchParams();
+  if(force)q.set('force','1');
+  if(termo)q.set('termo',termo);
+  const url='/api/collect'+(q.toString()?'?'+q.toString():'');
+  const res=await fetch(url,{method:'POST',headers:{Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(55000)});
+  if(!res.ok)throw Error('HTTP '+res.status);
+  const data=await res.json();
+  if(!Array.isArray(data.offers))throw Error('formato');
+  return data;
+}
+function paintStatus(data){
+  const hour=new Date(data?.fetchedAt||Date.now()).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  if((data?.mode||state.mode)==='demo'){setStatus('demo','Modo demonstração · preços e riscos fictícios; imagens ilustrativas geradas por IA. Nenhuma compra disponível.');return}
+  const offers=data?.offers||state.items;
+  const sandbox=offers.filter(o=>o.sandbox).length;
+  const col=data?.collection||state.collection;
+  const storesInfo=col&&col.storesOk?` de ${plural(col.storesOk,'loja','lojas')}`:'';
+  const liveTag=state.collecting
+    ? `Ao vivo · ${plural(offers.length,'oferta','ofertas')} · atualizando promoções em tempo real nas lojas…`
+    : `Ao vivo · ${plural(offers.length,'oferta coletada','ofertas coletadas')}${storesInfo} · atualizado às ${hour}`;
+  setStatus(state.collecting?'loading':(sandbox?'live sandbox':'live'),[liveTag,
+    sandbox&&`${sandbox} de homologação (sandbox), não reais`,
+    data?.blocked&&`${plural(data.blocked,'reprovada','reprovadas')} pelo filtro antifraude não ${data.blocked===1?'exibida':'exibidas'}`,
+    data?.rejected&&`${plural(data.rejected,'registro ignorado','registros ignorados')} por dados incompletos`,
+    'confirme preços e condições na loja.'].filter(Boolean).join(' · '));
+}
 function apply(data,{quiet=false}={}){
   const first=!state.loaded;
   state.items=data.offers;state.mode=data.mode;state.snapshot=JSON.stringify(data.offers);state.loaded=true;
-  const hour=new Date(data.fetchedAt||Date.now()).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-  if(data.mode==='demo')setStatus('demo','Modo demonstração · preços e riscos fictícios; imagens ilustrativas geradas por IA. Nenhuma compra disponível.');
-  else{
-    const sandbox=data.offers.filter(o=>o.sandbox).length;
-    setStatus(sandbox?'live sandbox':'live',[`Ao vivo · ${plural(data.offers.length,'oferta coletada','ofertas coletadas')} · atualizado às ${hour}`,
-      sandbox&&`${sandbox} de homologação (sandbox), não reais`,
-      data.blocked&&`${plural(data.blocked,'reprovada','reprovadas')} pelo filtro antifraude não ${data.blocked===1?'exibida':'exibidas'}`,
-      data.rejected&&`${plural(data.rejected,'registro ignorado','registros ignorados')} por dados incompletos`,
-      'confirme preços e condições na loja.'].filter(Boolean).join(' · '));
-  }
+  if(data.collection)state.collection=data.collection;
+  paintStatus(data);
   options('store',[...new Set(state.items.map(o=>o.store))].sort(),'Todas');
   options('type',[...new Set(state.items.map(o=>o.type))].sort(),'Todos');
   categories();stats(first);
   render({transition:quiet});
+}
+function syncRefreshBtn(){
+  const b=$('refreshNow');if(!b)return;
+  b.disabled=state.collecting;
+  b.classList.toggle('spinning',state.collecting);
+  const label=b.querySelector('span');
+  if(label)label.textContent=state.collecting?'Buscando nas lojas…':'Atualizar agora';
+}
+function applyRealtimeResult(data,{manual=false}={}){
+  if(data.collection)state.collection=data.collection;
+  if(!state.loaded){
+    apply(data);
+    if(manual&&data.offers.length)toast(`Coleta concluída: ${plural(data.offers.length,'oferta ativa','ofertas ativas')}`,'sparkle');
+    return;
+  }
+  const changed=JSON.stringify(data.offers)!==state.snapshot;
+  const known=new Set(state.items.map(o=>o.id));
+  const added=data.offers.filter(o=>!known.has(o.id)).map(o=>o.id);
+  if(added.length&&!manual&&scrollY>320){
+    state.pending={data,added};
+    const f=$('fresh');f.replaceChildren(icon('sparkle'),el('span','',`${plural(added.length,'nova oferta','novas ofertas')} · ver agora`));f.hidden=false;
+    paintStatus(data);
+    return;
+  }
+  if(changed||!state.items.length){
+    if(added.length)state.fresh=new Set(added);
+    apply(data,{quiet:true});
+    if(manual)toast(added.length?`${plural(added.length,'nova oferta encontrada','novas ofertas encontradas')} em tempo real!`:'Promoções atualizadas em tempo real','sparkle');
+  }else{
+    paintStatus(data);
+    if(manual)toast('Promoções já estão atualizadas','check');
+  }
+}
+async function triggerRealtimeCollection({force=false,termo='',manual=false}={}){
+  if(state.collecting)return null;
+  state.collecting=true;syncRefreshBtn();
+  if(state.loaded)paintStatus({offers:state.items,mode:state.mode});
+  try{
+    const data=await requestCollect({force,termo});
+    state.collecting=false;syncRefreshBtn();
+    applyRealtimeResult(data,{manual});
+    return data;
+  }catch{
+    state.collecting=false;syncRefreshBtn();
+    if(state.loaded)paintStatus({offers:state.items,mode:state.mode});
+    if(manual)toast('Não foi possível consultar as lojas agora','alert');
+    return null;
+  }
 }
 async function load(){
   $('cards').setAttribute('aria-busy','true');
@@ -374,9 +451,21 @@ async function load(){
     $('cards').replaceChildren(...skeletons());
     $('categories').replaceChildren(...[90,120,120,120,120].map(w=>{const s=el('span','sk sk-chip');s.style.width=w+'px';return s}));
   }
-  setStatus('loading','Buscando as ofertas coletadas…');
-  try{apply(await fetchOffers())}
-  catch{
+  setStatus('loading','APIs em ação · buscando promoções reais nas lojas em tempo real…');
+  const collectPromise=triggerRealtimeCollection();
+  let offersFailed=false;
+  try{
+    const initial=await fetchOffers();
+    if(initial.offers.length||!state.collecting){
+      apply(initial);
+    }else{
+      setStatus('loading','APIs em ação · buscando promoções reais nas lojas em tempo real…');
+    }
+  }catch{
+    offersFailed=true;
+  }
+  const collected=await collectPromise;
+  if(!state.loaded&&(offersFailed||!collected)){
     setStatus('error','Não foi possível carregar as ofertas.');
     $('cards').replaceChildren(errorState());$('cards').setAttribute('aria-busy','false');
     $('categories').replaceChildren();
@@ -386,6 +475,11 @@ async function load(){
 }
 async function poll(){
   if(document.hidden||!state.loaded||state.pending)return;
+  state.pollCount++;
+  if(state.pollCount%3===0){
+    await triggerRealtimeCollection();
+    return;
+  }
   try{
     const data=await fetchOffers();
     if(JSON.stringify(data.offers)===state.snapshot)return;
@@ -420,6 +514,7 @@ $('q').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('q').value){$('q').
 for(const id of ['store','type','risk','sort'])$(id).addEventListener('change',()=>update({transition:true}));
 $('discount').addEventListener('input',()=>{paintRange();clearTimeout(rangeTimer);rangeTimer=setTimeout(()=>update(),120)});
 $('clear').addEventListener('click',reset);
+$('refreshNow')?.addEventListener('click',()=>triggerRealtimeCollection({force:true,manual:true}));
 $('hot').addEventListener('click',()=>{setHot(!state.hot);update({transition:true})});
 $('heroHot').addEventListener('click',()=>{setHot(true);update({transition:false});$('vitrine').scrollIntoView({behavior:calm()?'auto':'smooth'})});
 $('saved').addEventListener('click',()=>{setSavedOnly(!state.savedOnly);update({transition:true});if($('vitrine').getBoundingClientRect().top>innerHeight*.6)$('vitrine').scrollIntoView({behavior:calm()?'auto':'smooth'})});

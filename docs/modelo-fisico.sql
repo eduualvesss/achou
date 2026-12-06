@@ -1,6 +1,6 @@
 -- ============================================================================
 -- MODELO FÍSICO DE DADOS — PostgreSQL 16+
--- Projeto: Achôu (API de Gestão, Busca, Filtros e Vitrine de Promoções)
+-- Projeto: Achô (API de Gestão, Busca, Filtros e Vitrine de Promoções)
 -- Encoding esperado do banco: UTF8
 --
 -- Criação inicial sugerida do database (executar como superusuário antes do script):

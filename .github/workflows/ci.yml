@@ -1,4 +1,4 @@
-name: Achôu CI
+name: Achô CI
 
 on:
   push:
@@ -33,11 +33,11 @@ jobs:
           ./mvnw -B test
 
   vitrine-node:
-    name: Vitrine Achôu (Node.js 22)
+    name: Vitrine Achô (Node.js 22)
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: achou-vitrine
+        working-directory: acho-vitrine
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,7 +47,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: achou-vitrine/package-lock.json
+          cache-dependency-path: acho-vitrine/package-lock.json
 
       - name: Instalar, validar sintaxe e testar vitrine
         run: |

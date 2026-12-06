@@ -43,6 +43,7 @@ public class IntegrationProperties {
         private String apiKey = "";
         private int connectTimeoutMs = 3000;
         private int readTimeoutMs = 8000;
+        private int retryMaxAttempts = 1;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -54,6 +55,8 @@ public class IntegrationProperties {
         public void setConnectTimeoutMs(int connectTimeoutMs) { this.connectTimeoutMs = connectTimeoutMs; }
         public int getReadTimeoutMs() { return readTimeoutMs; }
         public void setReadTimeoutMs(int readTimeoutMs) { this.readTimeoutMs = readTimeoutMs; }
+        public int getRetryMaxAttempts() { return retryMaxAttempts; }
+        public void setRetryMaxAttempts(int retryMaxAttempts) { this.retryMaxAttempts = retryMaxAttempts; }
     }
 
     public static class Resilience {
@@ -135,6 +138,13 @@ public class IntegrationProperties {
         private LomadeeStore casasbahia = new LomadeeStore(false, false, "casasbahia");
         private LomadeeStore americanas = new LomadeeStore(false, false, "americanas");
         private LomadeeStore netshoes = new LomadeeStore(false, false, "netshoes");
+        private VtexStore samsung = new VtexStore(true, false, "https://shop.samsung.com/br", "OrderByTopSaleDESC", "CELULARES", "Samsung Loja Oficial");
+        private VtexStore motorola = new VtexStore(true, false, "https://www.motorola.com.br", "OrderByTopSaleDESC", "CELULARES", "Motorola Oficial");
+        private VtexStore acer = new VtexStore(true, false, "https://br-store.acer.com", "OrderByTopSaleDESC", "INFORMATICA", "Acer Store Oficial");
+        private VtexStore electrolux = new VtexStore(true, false, "https://loja.electrolux.com.br", "OrderByTopSaleDESC", "ELETRODOMESTICOS", "Electrolux Oficial");
+        private VtexStore polishop = new VtexStore(true, false, "https://www.polishop.com.br", "OrderByTopSaleDESC", "ELETROPORTATEIS", "Polishop Oficial");
+        private VtexStore oster = new VtexStore(true, false, "https://www.oster.com.br", "OrderByTopSaleDESC", "ELETROPORTATEIS", "Oster Oficial");
+        private VtexStore philco = new VtexStore(true, false, "https://www.philco.com.br", "OrderByTopSaleDESC", "ELETROPORTATEIS", "Philco Oficial");
 
         public Shopee getShopee() { return shopee; }
         public void setShopee(Shopee shopee) { this.shopee = shopee; }
@@ -154,6 +164,20 @@ public class IntegrationProperties {
         public void setAmericanas(LomadeeStore americanas) { this.americanas = americanas; }
         public LomadeeStore getNetshoes() { return netshoes; }
         public void setNetshoes(LomadeeStore netshoes) { this.netshoes = netshoes; }
+        public VtexStore getSamsung() { return samsung; }
+        public void setSamsung(VtexStore samsung) { this.samsung = samsung; }
+        public VtexStore getMotorola() { return motorola; }
+        public void setMotorola(VtexStore motorola) { this.motorola = motorola; }
+        public VtexStore getAcer() { return acer; }
+        public void setAcer(VtexStore acer) { this.acer = acer; }
+        public VtexStore getElectrolux() { return electrolux; }
+        public void setElectrolux(VtexStore electrolux) { this.electrolux = electrolux; }
+        public VtexStore getPolishop() { return polishop; }
+        public void setPolishop(VtexStore polishop) { this.polishop = polishop; }
+        public VtexStore getOster() { return oster; }
+        public void setOster(VtexStore oster) { this.oster = oster; }
+        public VtexStore getPhilco() { return philco; }
+        public void setPhilco(VtexStore philco) { this.philco = philco; }
     }
 
     public static class Shopee {
@@ -279,6 +303,41 @@ public class IntegrationProperties {
         public void setSandboxMode(boolean sandboxMode) { this.sandboxMode = sandboxMode; }
         public String getBrandId() { return brandId; }
         public void setBrandId(String brandId) { this.brandId = brandId; }
+    }
+
+    public static class VtexStore {
+        private boolean enabled = true;
+        private boolean sandboxMode = false;
+        private String baseUrl = "";
+        private String defaultOrderBy = "OrderByTopSaleDESC";
+        private String defaultCategory = "OUTROS";
+        private String officialSellerName = "";
+
+        public VtexStore() {
+        }
+
+        public VtexStore(boolean enabled, boolean sandboxMode, String baseUrl,
+                         String defaultOrderBy, String defaultCategory, String officialSellerName) {
+            this.enabled = enabled;
+            this.sandboxMode = sandboxMode;
+            this.baseUrl = baseUrl;
+            this.defaultOrderBy = defaultOrderBy;
+            this.defaultCategory = defaultCategory;
+            this.officialSellerName = officialSellerName;
+        }
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public boolean isSandboxMode() { return sandboxMode; }
+        public void setSandboxMode(boolean sandboxMode) { this.sandboxMode = sandboxMode; }
+        public String getBaseUrl() { return baseUrl; }
+        public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
+        public String getDefaultOrderBy() { return defaultOrderBy; }
+        public void setDefaultOrderBy(String defaultOrderBy) { this.defaultOrderBy = defaultOrderBy; }
+        public String getDefaultCategory() { return defaultCategory; }
+        public void setDefaultCategory(String defaultCategory) { this.defaultCategory = defaultCategory; }
+        public String getOfficialSellerName() { return officialSellerName; }
+        public void setOfficialSellerName(String officialSellerName) { this.officialSellerName = officialSellerName; }
     }
 }
 

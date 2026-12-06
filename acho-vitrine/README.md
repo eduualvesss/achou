@@ -1,4 +1,4 @@
-# Achôu — vitrine de promoções (v3)
+# Achô — vitrine de promoções (v3)
 
 ## 1. Objetivo
 Vitrine pública das promoções coletadas pelo pipeline deste repositório (Serviço 1, API de Busca; Serviço 2, API de Filtros). Não tem checkout próprio: mostra a oferta, explica o risco recebido do back-end e encaminha o consumidor à loja (link de afiliado quando existir). Sem `API_URL`, roda em **modo demonstração** com oito ofertas fictícias claramente identificadas.
@@ -7,7 +7,7 @@ Vitrine pública das promoções coletadas pelo pipeline deste repositório (Ser
 Requisitos: Node.js 20 ou superior (testado com 22 e 24) e um navegador. Não há dependências externas.
 
 ```powershell
-cd achou-vitrine
+cd acho-vitrine
 npm ci
 npm run dev        # recarrega o servidor ao salvar; ou: npm start
 ```
@@ -21,10 +21,12 @@ O navegador fala só com o servidor da vitrine (`GET /api/offers`). O servidor c
 |---|---|---|
 | `API_URL` | Endpoint completo de onde ler as ofertas | vazio = modo demo |
 | `API_KEY` | Enviada como `X-Internal-Api-Key` (exigida pela API de Filtros quando `FILTER_INTERNAL_API_KEY` está definida) | vazio |
+| `SEARCH_SERVICE_URL` / `SEARCH_API_URL` | Base ou endpoint da API de Busca (`POST /ofertas/coletar-e-filtrar`) acionada ao abrir a vitrine | vazio |
+| `COLLECT_COOLDOWN_MS` | Cooldown mínimo entre coletas automáticas em tempo real | `90000` |
 | `CACHE_MS` | Cache da resposta no servidor, para que o polling dos navegadores não sobrecarregue os conectores | `20000` |
 | `PORT` | Porta da vitrine | `3000` |
 
-> Também está disponível o endpoint leve `GET /health` para checagens de saúde em container/CI.
+> Também estão disponíveis `GET /health` e `POST /api/collect` (aciona coleta ao vivo na API de Busca + API de Filtros).
 
 **Recomendado: ofertas aprovadas pela API de Filtros (Serviço 2, porta 8081).**
 ```powershell
