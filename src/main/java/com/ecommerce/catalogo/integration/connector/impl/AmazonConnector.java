@@ -24,11 +24,16 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -44,6 +49,18 @@ public class AmazonConnector extends AbstractRetailerConnector {
     private static final Pattern ASIN_IN_PATH = Pattern.compile("(?i)(?:/dp/|/gp/product/|/gp/aw/d/|/product/)([A-Z0-9]{10})");
     private static final Pattern RAW_ASIN = Pattern.compile("^[A-Za-z0-9]{10}$");
     private static final Set<String> ALLOWED_AMAZON_HOSTS = Set.of("amazon.com.br", "www.amazon.com.br", "amzn.to", "a.co");
+    private static final List<Pattern> PRODUCT_IMAGE_PATTERNS = List.of(
+            Pattern.compile("<meta[^>]*property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("id=[\"']landingImage[\"'][^>]*data-old-hires=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\"hiRes\"\\s*:\\s*\"(https://[^\"]+)\""),
+            Pattern.compile("\"large\"\\s*:\\s*\"(https://[^\"]+)\""),
+            Pattern.compile("id=[\"']landingImage[\"'][^>]*src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE)
+    );
+    private static final HttpClient IMAGE_HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(3))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
 
     private static final List<String> RESOURCES = List.of(
             "ItemInfo.Title",
@@ -60,6 +77,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
     private volatile String cachedAccessToken;
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
     private volatile List<AmazonSiteStripeOfferRequest> cachedSiteStripeCatalog;
+    private final Map<String, String> resolvedImageCache = new ConcurrentHashMap<>();
 
     public AmazonConnector(
             IntegrationProperties properties,
@@ -345,6 +363,9 @@ public class AmazonConnector extends AbstractRetailerConnector {
                 "AMZ-" + CryptoSigningUtils.sha256HexLower(canonicalUrl).substring(0, 10).toUpperCase(Locale.ROOT));
 
         String cleanImageUrl = sanitizeExternalUrl(req.imageUrl());
+        if (cleanImageUrl == null && canonicalUrl.startsWith("https://www.amazon.com.br/")) {
+            cleanImageUrl = resolveOrFetchProductImageUrl(externalId, canonicalUrl);
+        }
         UnifiedOffer.Pricing pricing = normalizer.buildPricing(
                 req.currentPrice(), req.originalPrice(), "BRL", null, null, false);
 
@@ -387,6 +408,85 @@ public class AmazonConnector extends AbstractRetailerConnector {
                 new UnifiedOffer.Timestamps(now, now.plusSeconds(24 * 3600L)),
                 contentHash
         );
+    }
+
+    private String resolveOrFetchProductImageUrl(String cacheKey, String canonicalUrl) {
+        String cached = resolvedImageCache.get(cacheKey);
+        if (cached != null) {
+            return cached.isEmpty() ? null : cached;
+        }
+        String fetched = fetchAmazonListingImageUrl(canonicalUrl);
+        resolvedImageCache.put(cacheKey, fetched == null ? "" : fetched);
+        return fetched;
+    }
+
+    /**
+     * Lê a foto principal pública de um anúncio amazon.com.br caso o cadastro SiteStripe
+     * não tenha enviado imageUrl; aborta imediatamente se detectar CAPTCHA/anti-bot.
+     */
+    protected String fetchAmazonListingImageUrl(String canonicalUrl) {
+        try {
+            String safeUrl = validateAmazonDomainUrl(canonicalUrl);
+            String host = URI.create(safeUrl).getHost();
+            if (host == null || !host.toLowerCase(Locale.ROOT).endsWith("amazon.com.br")) {
+                return null;
+            }
+            HttpRequest request = HttpRequest.newBuilder(URI.create(safeUrl))
+                    .timeout(Duration.ofSeconds(4))
+                    .header("User-Agent", "Mozilla/5.0 (compatible; AchoCatalogoBot/1.0)")
+                    .header("Accept-Language", "pt-BR,pt;q=0.9")
+                    .GET()
+                    .build();
+            HttpResponse<InputStream> response = IMAGE_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            if (response.statusCode() != 200) {
+                return null;
+            }
+            try (InputStream body = response.body()) {
+                byte[] chunk = body.readNBytes(262_144);
+                String html = new String(chunk, StandardCharsets.UTF_8);
+                return extractProductImageFromHtml(html);
+            }
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    public static String extractProductImageFromHtml(String html) {
+        if (html == null || html.isBlank()) {
+            return null;
+        }
+        String lower = html.toLowerCase(Locale.ROOT);
+        if (lower.contains("validatecaptcha") || lower.contains("robot check") || lower.contains("api-services-support@amazon")) {
+            return null;
+        }
+        for (Pattern pattern : PRODUCT_IMAGE_PATTERNS) {
+            Matcher m = pattern.matcher(html);
+            if (m.find()) {
+                String candidate = m.group(1).trim().replace("&amp;", "&");
+                if (isSafeAmazonImageUrl(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isSafeAmazonImageUrl(String rawUrl) {
+        if (!notBlank(rawUrl)) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(rawUrl.trim());
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(scheme) || host == null || uri.getRawUserInfo() != null) {
+                return false;
+            }
+            String normalizedHost = host.toLowerCase(Locale.ROOT);
+            return normalizedHost.endsWith(".media-amazon.com") || normalizedHost.endsWith(".ssl-images-amazon.com");
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     private String validateAmazonDomainUrl(String rawUrl) {

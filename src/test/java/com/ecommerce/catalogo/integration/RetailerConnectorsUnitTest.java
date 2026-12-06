@@ -765,6 +765,7 @@ class RetailerConnectorsUnitTest {
             assertThat(o.connectorSource()).isEqualTo("AMAZON_SITESTRIPE");
             assertThat(o.dataSourceMode()).isEqualTo(DataSourceMode.REAL);
             assertThat(o.seller().isOfficialStore()).isTrue();
+            assertThat(o.imageUrl()).startsWith("https://m.media-amazon.com/images/I/");
             assertThat(o.urlAffiliate()).contains("tag=achoupromo0f-20").contains("linkCode=ll1").contains("language=pt_BR");
         });
 
@@ -773,6 +774,19 @@ class RetailerConnectorsUnitTest {
         assertThat(kindleOnly).hasSize(2);
         assertThat(kindleOnly).allMatch(o -> o.title().contains("Kindle"));
         assertThat(connector.getOffer("B09B8XVSDP")).isPresent();
+
+        assertThat(AmazonConnector.extractProductImageFromHtml(
+                "<meta property=\"og:image\" content=\"https://m.media-amazon.com/images/I/61aCuWauwBL._AC_SL1000_.jpg\">"))
+                .isEqualTo("https://m.media-amazon.com/images/I/61aCuWauwBL._AC_SL1000_.jpg");
+        assertThat(AmazonConnector.extractProductImageFromHtml(
+                "<img id=\"landingImage\" data-old-hires=\"https://m.media-amazon.com/images/I/8102S5c3wnL._AC_SL1500_.jpg\">"))
+                .isEqualTo("https://m.media-amazon.com/images/I/8102S5c3wnL._AC_SL1500_.jpg");
+        assertThat(AmazonConnector.extractProductImageFromHtml(
+                "<form action=\"/errors/validateCaptcha\">Robot Check</form><meta property=\"og:image\" content=\"https://m.media-amazon.com/images/I/x.jpg\">"))
+                .isNull();
+        assertThat(AmazonConnector.extractProductImageFromHtml(
+                "<meta property=\"og:image\" content=\"https://evil.example.com/x.jpg\">"))
+                .isNull();
     }
 }
 
