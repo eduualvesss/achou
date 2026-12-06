@@ -13,7 +13,11 @@ public record FilterBatchRequest(
         String batchId,
         Instant collectedAt,
         String sourceInstance,
-        List<UnifiedOffer> offers
+        List<UnifiedOffer> offers,
+        Boolean fullStoreSync
 ) {
+    public FilterBatchRequest(String batchId, Instant collectedAt, String sourceInstance, List<UnifiedOffer> offers) {
+        this(batchId, collectedAt, sourceInstance, offers, false);
+    }
 }
 

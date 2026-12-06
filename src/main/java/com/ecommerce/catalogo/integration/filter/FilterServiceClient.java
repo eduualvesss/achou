@@ -49,6 +49,10 @@ public class FilterServiceClient {
     }
 
     public FilterDispatchOutcome dispatchBatch(List<UnifiedOffer> offers, String correlationId) {
+        return dispatchBatch(offers, correlationId, false);
+    }
+
+    public FilterDispatchOutcome dispatchBatch(List<UnifiedOffer> offers, String correlationId, boolean fullStoreSync) {
         IntegrationProperties.FilterApi cfg = properties.getFilterApi();
         if (!cfg.isEnabled()) {
             return new FilterDispatchOutcome("SKIPPED_DISABLED", null, 0, null, null, null, null);
@@ -63,7 +67,8 @@ public class FilterServiceClient {
                 batchId,
                 clock.instant(),
                 applicationName,
-                offers
+                offers,
+                fullStoreSync
         );
 
         int maxAttempts = Math.max(1, cfg.getRetryMaxAttempts());

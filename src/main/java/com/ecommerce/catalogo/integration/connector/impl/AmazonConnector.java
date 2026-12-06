@@ -58,9 +58,31 @@ public class AmazonConnector extends AbstractRetailerConnector {
             Pattern.compile("id=[\"']landingImage[\"'][^>]*src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE)
     );
     private static final HttpClient IMAGE_HTTP_CLIENT = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(3))
+            .connectTimeout(Duration.ofSeconds(2))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
+    private static final Duration LIVE_SNAPSHOT_TTL = Duration.ofMinutes(25);
+    private static final Duration LIVE_REFRESH_BUDGET = Duration.ofMillis(4500);
+    private static final Pattern PRICE_TO_PAY_PATTERN = Pattern.compile(
+            "priceToPay[\\s\\S]{0,600}?a-price-whole[^>]*>([0-9.]+)[<\\s\\S]{0,120}?a-price-fraction[^>]*>([0-9]{2})<",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern JSON_PRICE_AMOUNT_PATTERN = Pattern.compile(
+            "\"priceAmount\"\\s*:\\s*([0-9]+(?:\\.[0-9]{1,2})?)");
+    private static final Pattern BASIS_PRICE_PATTERN = Pattern.compile(
+            "(?:basisPrice|a-text-price)[\\s\\S]{0,350}?R\\$(?:&nbsp;|\\s|\\u00A0)*([0-9]{1,3}(?:\\.[0-9]{3})*,[0-9]{2})",
+            Pattern.CASE_INSENSITIVE);
+    private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
+    private static final BigDecimal MIN_VALID_DISCOUNT_PCT = new BigDecimal("15.00");
+    private static final BigDecimal MAX_VALID_DISCOUNT_PCT = new BigDecimal("90.00");
+    private static final BigDecimal MIN_LIVE_PRICE = new BigDecimal("10.00");
+
+    public record LiveAmazonSnapshot(
+            BigDecimal currentPrice,
+            BigDecimal originalPrice,
+            String imageUrl,
+            Instant fetchedAt
+    ) {
+    }
 
     private static final List<String> RESOURCES = List.of(
             "ItemInfo.Title",
@@ -78,6 +100,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
     private volatile List<AmazonSiteStripeOfferRequest> cachedSiteStripeCatalog;
     private final Map<String, String> resolvedImageCache = new ConcurrentHashMap<>();
+    private final Map<String, LiveAmazonSnapshot> liveSnapshotCache = new ConcurrentHashMap<>();
 
     public AmazonConnector(
             IntegrationProperties properties,
@@ -178,7 +201,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
     protected List<UnifiedOffer> executeSiteStripeCatalogSearch(SearchCriteria criteria) {
         String kw = normalizeKeyword(criteria.keyword());
         int limit = Math.max(1, Math.min(20, criteria.limit()));
-        List<UnifiedOffer> results = new ArrayList<>();
+        List<AmazonSiteStripeOfferRequest> matched = new ArrayList<>();
         for (AmazonSiteStripeOfferRequest item : loadSiteStripeCatalog()) {
             if (!kw.isEmpty()) {
                 String haystack = normalizeKeyword(item.title() + " " + (item.category() == null ? "" : item.category()));
@@ -186,12 +209,45 @@ public class AmazonConnector extends AbstractRetailerConnector {
                     continue;
                 }
             }
-            results.add(buildSiteStripeOffer(item));
-            if (results.size() >= limit) {
+            matched.add(item);
+            if (matched.size() >= limit) {
                 break;
             }
         }
+        refreshLiveSnapshotsWithinBudget(matched);
+        List<UnifiedOffer> results = new ArrayList<>(matched.size());
+        for (AmazonSiteStripeOfferRequest item : matched) {
+            results.add(buildSiteStripeOffer(item));
+        }
         return results;
+    }
+
+    private void refreshLiveSnapshotsWithinBudget(List<AmazonSiteStripeOfferRequest> items) {
+        Instant now = clock.instant();
+        Instant deadline = now.plus(LIVE_REFRESH_BUDGET);
+        List<AmazonSiteStripeOfferRequest> staleItems = items.stream()
+                .filter(req -> {
+                    Optional<String> asin = extractAsin(req.productUrlOrAsin());
+                    if (asin.isEmpty()) {
+                        return false;
+                    }
+                    LiveAmazonSnapshot snap = liveSnapshotCache.get(asin.get());
+                    return snap == null || Duration.between(snap.fetchedAt(), now).compareTo(LIVE_SNAPSHOT_TTL) >= 0;
+                })
+                .limit(4)
+                .toList();
+        for (AmazonSiteStripeOfferRequest req : staleItems) {
+            if (clock.instant().isAfter(deadline)) {
+                break;
+            }
+            Optional<String> asin = extractAsin(req.productUrlOrAsin());
+            if (asin.isEmpty()) {
+                continue;
+            }
+            String canonicalUrl = "https://www.amazon.com.br/dp/" + asin.get();
+            Optional<LiveAmazonSnapshot> fetched = fetchLiveSnapshot(canonicalUrl, clock.instant());
+            fetched.ifPresent(snap -> liveSnapshotCache.put(asin.get(), snap));
+        }
     }
 
     private List<AmazonSiteStripeOfferRequest> loadSiteStripeCatalog() {
@@ -363,11 +419,36 @@ public class AmazonConnector extends AbstractRetailerConnector {
                 "AMZ-" + CryptoSigningUtils.sha256HexLower(canonicalUrl).substring(0, 10).toUpperCase(Locale.ROOT));
 
         String cleanImageUrl = sanitizeExternalUrl(req.imageUrl());
+        BigDecimal effectiveCurrentPrice = req.currentPrice();
+        BigDecimal effectiveOriginalPrice = req.originalPrice();
+
+        LiveAmazonSnapshot live = liveSnapshotCache.get(externalId);
+        if (live != null && live.fetchedAt() != null
+                && Duration.between(live.fetchedAt(), clock.instant()).compareTo(LIVE_SNAPSHOT_TTL) < 0) {
+            if (cleanImageUrl == null && live.imageUrl() != null) {
+                cleanImageUrl = live.imageUrl();
+            }
+            if (live.currentPrice() != null && live.currentPrice().compareTo(MIN_LIVE_PRICE) >= 0) {
+                BigDecimal candidateOriginal = (live.originalPrice() != null && live.originalPrice().compareTo(live.currentPrice()) > 0)
+                        ? live.originalPrice()
+                        : effectiveOriginalPrice;
+                if (candidateOriginal != null && candidateOriginal.compareTo(live.currentPrice()) > 0) {
+                    BigDecimal pct = candidateOriginal.subtract(live.currentPrice())
+                            .multiply(ONE_HUNDRED)
+                            .divide(candidateOriginal, 2, RoundingMode.HALF_UP);
+                    if (pct.compareTo(MIN_VALID_DISCOUNT_PCT) >= 0 && pct.compareTo(MAX_VALID_DISCOUNT_PCT) <= 0) {
+                        effectiveCurrentPrice = live.currentPrice();
+                        effectiveOriginalPrice = candidateOriginal;
+                    }
+                }
+            }
+        }
+
         if (cleanImageUrl == null && canonicalUrl.startsWith("https://www.amazon.com.br/")) {
             cleanImageUrl = resolveOrFetchProductImageUrl(externalId, canonicalUrl);
         }
         UnifiedOffer.Pricing pricing = normalizer.buildPricing(
-                req.currentPrice(), req.originalPrice(), "BRL", null, null, false);
+                effectiveCurrentPrice, effectiveOriginalPrice, "BRL", null, null, false);
 
         boolean official = req.officialStore() == null || req.officialStore();
         boolean freeShipping = req.freeShipping() == null || req.freeShipping();
@@ -425,38 +506,101 @@ public class AmazonConnector extends AbstractRetailerConnector {
      * não tenha enviado imageUrl; aborta imediatamente se detectar CAPTCHA/anti-bot.
      */
     protected String fetchAmazonListingImageUrl(String canonicalUrl) {
+        return fetchLiveSnapshot(canonicalUrl, clock.instant())
+                .map(LiveAmazonSnapshot::imageUrl)
+                .orElse(null);
+    }
+
+    /**
+     * Consulta pura por HTTP no servidor (sem Chrome) para atualizar preço e foto oficial
+     * de um anúncio amazon.com.br; aborta imediatamente se detectar gate anti-bot/CAPTCHA.
+     */
+    protected Optional<LiveAmazonSnapshot> fetchLiveSnapshot(String canonicalUrl, Instant fetchedAt) {
         try {
             String safeUrl = validateAmazonDomainUrl(canonicalUrl);
             String host = URI.create(safeUrl).getHost();
             if (host == null || !host.toLowerCase(Locale.ROOT).endsWith("amazon.com.br")) {
-                return null;
+                return Optional.empty();
             }
             HttpRequest request = HttpRequest.newBuilder(URI.create(safeUrl))
-                    .timeout(Duration.ofSeconds(4))
+                    .timeout(Duration.ofMillis(2500))
                     .header("User-Agent", "Mozilla/5.0 (compatible; AchoCatalogoBot/1.0)")
                     .header("Accept-Language", "pt-BR,pt;q=0.9")
                     .GET()
                     .build();
             HttpResponse<InputStream> response = IMAGE_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() != 200) {
-                return null;
+                return Optional.empty();
             }
             try (InputStream body = response.body()) {
-                byte[] chunk = body.readNBytes(262_144);
+                byte[] chunk = body.readNBytes(393_216);
                 String html = new String(chunk, StandardCharsets.UTF_8);
-                return extractProductImageFromHtml(html);
+                return extractLiveSnapshotFromHtml(html, fetchedAt);
             }
         } catch (Exception ex) {
-            return null;
+            return Optional.empty();
         }
     }
 
-    public static String extractProductImageFromHtml(String html) {
-        if (html == null || html.isBlank()) {
-            return null;
+    public static Optional<LiveAmazonSnapshot> extractLiveSnapshotFromHtml(String html) {
+        return extractLiveSnapshotFromHtml(html, Instant.now());
+    }
+
+    public static Optional<LiveAmazonSnapshot> extractLiveSnapshotFromHtml(String html, Instant fetchedAt) {
+        if (html == null || html.isBlank() || containsAntiBotGate(html)) {
+            return Optional.empty();
         }
+        String imageUrl = extractProductImageFromHtml(html);
+        BigDecimal currentPrice = extractPriceToPayBrl(html);
+        BigDecimal originalPrice = extractBasisPriceBrl(html);
+        if (originalPrice != null && (currentPrice == null || originalPrice.compareTo(currentPrice) <= 0)) {
+            originalPrice = null;
+        }
+        if (imageUrl == null && currentPrice == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new LiveAmazonSnapshot(currentPrice, originalPrice, imageUrl, fetchedAt));
+    }
+
+    private static boolean containsAntiBotGate(String html) {
         String lower = html.toLowerCase(Locale.ROOT);
-        if (lower.contains("validatecaptcha") || lower.contains("robot check") || lower.contains("api-services-support@amazon")) {
+        return lower.contains("validatecaptcha")
+                || lower.contains("robot check")
+                || lower.contains("api-services-support@amazon")
+                || lower.contains("type the characters you see");
+    }
+
+    private static BigDecimal extractPriceToPayBrl(String html) {
+        Matcher m = PRICE_TO_PAY_PATTERN.matcher(html);
+        if (m.find()) {
+            BigDecimal val = parseDecimalOrNull(m.group(1) + "," + m.group(2));
+            if (val != null && val.compareTo(MIN_LIVE_PRICE) >= 0) {
+                return val;
+            }
+        }
+        Matcher json = JSON_PRICE_AMOUNT_PATTERN.matcher(html);
+        if (json.find()) {
+            BigDecimal val = parseDecimalOrNull(json.group(1));
+            if (val != null && val.compareTo(MIN_LIVE_PRICE) >= 0) {
+                return val;
+            }
+        }
+        return null;
+    }
+
+    private static BigDecimal extractBasisPriceBrl(String html) {
+        Matcher m = BASIS_PRICE_PATTERN.matcher(html);
+        if (m.find()) {
+            BigDecimal val = parseDecimalOrNull(m.group(1));
+            if (val != null && val.compareTo(MIN_LIVE_PRICE) >= 0) {
+                return val;
+            }
+        }
+        return null;
+    }
+
+    public static String extractProductImageFromHtml(String html) {
+        if (html == null || html.isBlank() || containsAntiBotGate(html)) {
             return null;
         }
         for (Pattern pattern : PRODUCT_IMAGE_PATTERNS) {

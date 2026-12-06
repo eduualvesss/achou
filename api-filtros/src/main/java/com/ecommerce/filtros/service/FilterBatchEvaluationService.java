@@ -12,16 +12,20 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Orquestrador principal de avaliacao em lote da API de Filtros:
@@ -40,6 +44,20 @@ public class FilterBatchEvaluationService {
     private static final BigDecimal MIN_PCT_6_2 = new BigDecimal("-9999.99");
     private static final BigDecimal MAX_PCT_6_2 = new BigDecimal("9999.99");
     private static final BigDecimal MAX_STARS = new BigDecimal("5.00");
+    private static final int JDBC_BATCH_SIZE = 50;
+    private static final String INSERT_HISTORICO_SQL = """
+            INSERT INTO historico_preco_oferta (
+                id_oferta, preco_registrado, preco_original_informado, preco_com_cupom,
+                imposto_estimado, custo_efetivo_brl, codigo_cupom, em_estoque, hash_conteudo, registrado_em
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """;
+    private static final String INSERT_ITEM_AVALIACAO_SQL = """
+            INSERT INTO item_avaliacao_filtro (
+                id_lote, id_oferta, id_interno_busca, id_loja, id_externo, modo_origem,
+                preco_atual, custo_efetivo_brl, mediana_30d_usada, menor_90d_usado,
+                score_qualidade, status_avaliacao, desconto_real_verificado, motivos_rejeicao, avaliado_em
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """;
 
     private final FilterProperties properties;
     private final LojaParceiraRepository lojaRepository;
@@ -53,6 +71,7 @@ public class FilterBatchEvaluationService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     public FilterBatchEvaluationService(
             FilterProperties properties,
@@ -66,7 +85,8 @@ public class FilterBatchEvaluationService {
             ShareServiceClient shareServiceClient,
             ObjectMapper objectMapper,
             Clock clock,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            JdbcTemplate jdbcTemplate
     ) {
         this.properties = properties;
         this.lojaRepository = lojaRepository;
@@ -80,6 +100,7 @@ public class FilterBatchEvaluationService {
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     public FilterBatchResponse evaluateBatch(
@@ -221,8 +242,11 @@ public class FilterBatchEvaluationService {
             ofertaRepository.saveAll(offersToPersistByKey.values());
             ofertaRepository.flush();
         }
+        if (Boolean.TRUE.equals(request.fullStoreSync()) && !approvedEntitiesByKey.isEmpty()) {
+            expireStaleApprovedOffersForSyncedStores(approvedEntitiesByKey, now);
+        }
         if (!historyToInsert.isEmpty()) {
-            historicoRepository.saveAll(historyToInsert);
+            batchInsertHistory(historyToInsert);
         }
 
         List<OfertaExterna> approvedEntities = new ArrayList<>(approvedEntitiesByKey.values());
@@ -255,24 +279,36 @@ public class FilterBatchEvaluationService {
                 && (offer.dataSourceMode() != null ? offer.dataSourceMode() : DataSourceMode.REAL) == DataSourceMode.SANDBOX;
         boolean storeActive = storeConfig == null || storeConfig.isAtiva();
         boolean inStockNow = offer.stock() != null && offer.stock().inStock();
+        boolean notExpired = offer.timestamps() == null || offer.timestamps().expiresAt() == null
+                || offer.timestamps().expiresAt().isAfter(now);
         boolean notInflatedOriginal = existingOffer != null
                 && (existingOffer.getPrecoOriginal() == null
                 || (offer.pricing() != null && offer.pricing().originalPrice() != null
                 && offer.pricing().originalPrice().compareTo(existingOffer.getPrecoOriginal()) <= 0));
-        boolean unchangedApprovedPromo = existingOffer != null
+        BigDecimal effectiveCost = priceCalculator.computeEffectiveCostBrl(offer, now);
+        boolean sameOrBetterHash = existingOffer != null
+                && (Objects.equals(existingOffer.getHashConteudo(), offer.contentHash())
+                || (existingOffer.getCustoEfetivoBrl() != null
+                && effectiveCost.compareTo(existingOffer.getCustoEfetivoBrl()) == 0
+                && notExpired));
+        boolean continuousApprovedPromo = existingOffer != null
                 && existingOffer.getStatusFiltro() == FilterStatus.APPROVED
-                && Objects.equals(existingOffer.getHashConteudo(), offer.contentHash())
+                && sameOrBetterHash
                 && !isSandboxBlocked
                 && storeActive
                 && inStockNow
                 && notInflatedOriginal;
 
-        if (unchangedApprovedPromo) {
-            BigDecimal effectiveCost = priceCalculator.computeEffectiveCostBrl(offer, now);
+        if (continuousApprovedPromo) {
             BigDecimal priceWithCoupon = priceCalculator.computePriceWithCoupon(offer, now);
             BigDecimal preservedScore = existingOffer.getScoreQualidade() != null
                     ? existingOffer.getScoreQualidade()
                     : BigDecimal.valueOf(70.00).setScale(2, RoundingMode.HALF_UP);
+            boolean gainedNewCoupon = (existingOffer.getCodigoCupom() == null || existingOffer.getCodigoCupom().isBlank())
+                    && offer.coupon() != null && offer.coupon().code() != null && !offer.coupon().code().isBlank();
+            if (gainedNewCoupon) {
+                preservedScore = preservedScore.add(new BigDecimal("4.00")).min(MAX_SCORE);
+            }
             return new OfferQualityFilterEngine.EvaluationOutcome(
                     true,
                     FilterStatus.APPROVED,
@@ -584,11 +620,76 @@ public class FilterBatchEvaluationService {
         lote.setTotalRejeitadas(response.summary().rejected());
         lote.setStatusEncaminhamentoShare(shareStatus);
         lote.setPayloadRespostaJson(serializeBatchResponse(response));
-        loteRepository.save(lote);
+        loteRepository.saveAndFlush(lote);
 
         if (!auditItems.isEmpty()) {
-            itemAvaliacaoRepository.saveAll(auditItems);
+            batchInsertAuditItems(auditItems);
         }
+    }
+
+    private void expireStaleApprovedOffersForSyncedStores(Map<String, OfertaExterna> approvedEntitiesByKey, Instant now) {
+        Set<String> syncedStores = approvedEntitiesByKey.values().stream()
+                .map(OfertaExterna::getIdLoja)
+                .collect(Collectors.toSet());
+        if (syncedStores.isEmpty()) {
+            return;
+        }
+        List<OfertaExterna> activeInStores = ofertaRepository.findByIdLojaInAndStatusFiltro(syncedStores, FilterStatus.APPROVED);
+        List<OfertaExterna> toExpire = new ArrayList<>();
+        for (OfertaExterna existing : activeInStores) {
+            String key = existing.getIdLoja() + ":" + existing.getIdExterno();
+            if (!approvedEntitiesByKey.containsKey(key)) {
+                existing.setStatusFiltro(FilterStatus.EXPIRED);
+                existing.setStatusPublicacao(PublicationStatus.NOT_APPLICABLE);
+                existing.setExpiraEm(now);
+                existing.setAtualizadoEm(now);
+                toExpire.add(existing);
+            }
+        }
+        if (!toExpire.isEmpty()) {
+            ofertaRepository.saveAll(toExpire);
+            log.info("Expiradas {} oferta(s) obsoleta(s) substituídas por nova coleta em {}",
+                    toExpire.size(), syncedStores);
+        }
+    }
+
+    private void batchInsertHistory(List<HistoricoPrecoOferta> historyToInsert) {
+        jdbcTemplate.batchUpdate(INSERT_HISTORICO_SQL, historyToInsert, JDBC_BATCH_SIZE, (ps, p) -> {
+            ps.setObject(1, p.getIdOferta());
+            ps.setBigDecimal(2, p.getPrecoRegistrado());
+            ps.setBigDecimal(3, p.getPrecoOriginalInformado());
+            ps.setBigDecimal(4, p.getPrecoComCupom());
+            ps.setBigDecimal(5, p.getImpostoEstimado() != null ? p.getImpostoEstimado() : ZERO_2);
+            ps.setBigDecimal(6, p.getCustoEfetivoBrl());
+            ps.setString(7, p.getCodigoCupom());
+            ps.setBoolean(8, p.isEmEstoque());
+            ps.setString(9, p.getHashConteudo());
+            ps.setTimestamp(10, Timestamp.from(p.getRegistradoEm()));
+        });
+    }
+
+    private void batchInsertAuditItems(List<ItemAvaliacaoFiltro> auditItems) {
+        jdbcTemplate.batchUpdate(INSERT_ITEM_AVALIACAO_SQL, auditItems, JDBC_BATCH_SIZE, (ps, item) -> {
+            ps.setObject(1, item.getIdLote());
+            if (item.getIdOferta() != null) {
+                ps.setObject(2, item.getIdOferta());
+            } else {
+                ps.setNull(2, Types.OTHER);
+            }
+            ps.setString(3, item.getIdInternoBusca());
+            ps.setString(4, item.getIdLoja());
+            ps.setString(5, item.getIdExterno());
+            ps.setString(6, item.getModoOrigem() != null ? item.getModoOrigem().name() : DataSourceMode.REAL.name());
+            ps.setBigDecimal(7, item.getPrecoAtual());
+            ps.setBigDecimal(8, item.getCustoEfetivoBrl());
+            ps.setBigDecimal(9, item.getMediana30dUsada());
+            ps.setBigDecimal(10, item.getMenor90dUsado());
+            ps.setBigDecimal(11, item.getScoreQualidade());
+            ps.setString(12, item.getStatusAvaliacao().name());
+            ps.setBoolean(13, item.isDescontoRealVerificado());
+            ps.setString(14, item.getMotivosRejeicao());
+            ps.setTimestamp(15, Timestamp.from(item.getAvaliadoEm()));
+        });
     }
 
     private String serializeBatchResponse(FilterBatchResponse response) {

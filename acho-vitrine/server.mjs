@@ -86,7 +86,7 @@ async function fetchWithRetry(url, makeOptions, retries = 2) {
 
 async function fetchDirectDatabase() {
   const fetchedAt = new Date().toISOString();
-  const rows = await directDb.fetchApprovedOffers(150);
+  const rows = await directDb.fetchApprovedOffers(200);
   if (!Array.isArray(rows)) return null;
   const result = normalizeOffers(rows, fetchedAt);
   if (!result) throw Error('contrato: resposta direta do banco inválida');
@@ -203,7 +203,7 @@ async function runCollect({termo = '', force = false} = {}) {
       const res = await fetchWithRetry(
         target.href,
         () => ({method: 'POST', headers, signal: AbortSignal.timeout(collectTimeoutMs)}),
-        2,
+        1,
       );
       if (!res.ok) throw Error('search HTTP ' + res.status);
       const payload = await res.json().catch(() => ({}));
@@ -473,7 +473,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.requestTimeout = 30000;
+server.requestTimeout = 65000;
 server.headersTimeout = 10000;
 server.keepAliveTimeout = 5000;
 

@@ -17,6 +17,15 @@ public record FilterBatchRequest(
         String sourceInstance,
         @NotNull(message = "offers nao pode ser nulo")
         @Size(max = 200, message = "Lote excede o limite maximo de 200 ofertas")
-        List<UnifiedOfferDto> offers
+        List<UnifiedOfferDto> offers,
+        Boolean fullStoreSync
 ) {
+    public FilterBatchRequest(
+            String batchId,
+            Instant collectedAt,
+            String sourceInstance,
+            List<UnifiedOfferDto> offers
+    ) {
+        this(batchId, collectedAt, sourceInstance, offers, false);
+    }
 }

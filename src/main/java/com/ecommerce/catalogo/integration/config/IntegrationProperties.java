@@ -41,8 +41,8 @@ public class IntegrationProperties {
         private boolean enabled = false;
         private String baseUrl = "http://localhost:8081";
         private String apiKey = "";
-        private int connectTimeoutMs = 3000;
-        private int readTimeoutMs = 8000;
+        private int connectTimeoutMs = 5000;
+        private int readTimeoutMs = 25000;
         private int retryMaxAttempts = 1;
 
         public boolean isEnabled() { return enabled; }

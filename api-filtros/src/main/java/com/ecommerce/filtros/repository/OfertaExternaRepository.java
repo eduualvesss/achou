@@ -23,6 +23,8 @@ public interface OfertaExternaRepository extends JpaRepository<OfertaExterna, UU
 
     List<OfertaExterna> findByIdExternoIn(Collection<String> idsExternos);
 
+    List<OfertaExterna> findByIdLojaInAndStatusFiltro(Collection<String> idLojas, FilterStatus statusFiltro);
+
     @Query("""
             SELECT o FROM OfertaExterna o
             WHERE o.statusFiltro = :statusFiltro

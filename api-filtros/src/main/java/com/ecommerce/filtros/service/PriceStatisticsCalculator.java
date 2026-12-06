@@ -69,6 +69,7 @@ public class PriceStatisticsCalculator {
         }
 
         List<BigDecimal> costs30d = new ArrayList<>();
+        List<BigDecimal> originals30d = new ArrayList<>();
         BigDecimal lowest90d = null;
 
         for (HistoricoPrecoOferta entry : history90d) {
@@ -81,18 +82,25 @@ public class PriceStatisticsCalculator {
             }
             if (entry.getRegistradoEm() != null && !entry.getRegistradoEm().isBefore(cutoff30d)) {
                 costs30d.add(cost);
+                if (entry.getPrecoOriginalInformado() != null && entry.getPrecoOriginalInformado().signum() > 0) {
+                    originals30d.add(entry.getPrecoOriginalInformado());
+                }
             }
         }
 
         BigDecimal avg30d = null;
         BigDecimal median30d = null;
+        BigDecimal medianOriginal30d = null;
         if (!costs30d.isEmpty()) {
             BigDecimal sum = costs30d.stream().filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
             avg30d = sum.divide(BigDecimal.valueOf(costs30d.size()), 2, RoundingMode.HALF_UP);
             median30d = computeMedian(costs30d);
         }
+        if (!originals30d.isEmpty()) {
+            medianOriginal30d = computeMedian(originals30d);
+        }
 
-        return new PriceHistoryStats(avg30d, median30d, lowest90d, costs30d.size(), history90d.size());
+        return new PriceHistoryStats(avg30d, median30d, lowest90d, costs30d.size(), history90d.size(), medianOriginal30d);
     }
 
     private BigDecimal computeMedian(List<BigDecimal> values) {
@@ -112,10 +120,21 @@ public class PriceStatisticsCalculator {
             BigDecimal medianPrice30d,
             BigDecimal lowestPrice90d,
             int pointsCount30d,
-            int pointsCount90d
+            int pointsCount90d,
+            BigDecimal medianOriginalPrice30d
     ) {
+        public PriceHistoryStats(
+                BigDecimal avgPrice30d,
+                BigDecimal medianPrice30d,
+                BigDecimal lowestPrice90d,
+                int pointsCount30d,
+                int pointsCount90d
+        ) {
+            this(avgPrice30d, medianPrice30d, lowestPrice90d, pointsCount30d, pointsCount90d, null);
+        }
+
         public static PriceHistoryStats empty() {
-            return new PriceHistoryStats(null, null, null, 0, 0);
+            return new PriceHistoryStats(null, null, null, 0, 0, null);
         }
 
         public boolean hasMedian30d() {

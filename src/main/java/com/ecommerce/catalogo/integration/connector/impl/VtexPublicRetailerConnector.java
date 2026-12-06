@@ -25,6 +25,7 @@ import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
@@ -40,6 +41,15 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
     private static final int STOCK_SENTINEL_THRESHOLD = 5000;
     private static final Pattern SERVICE_TITLE_PATTERN =
             Pattern.compile("^(garantia estendida|seguro|instalacao|instalação)\\b.*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VTEX_COUPON_CODE_PATTERN = Pattern.compile(
+            "(?i)\\bcupom\\s+([A-Z0-9_-]{4,24})\\b");
+    private static final Pattern PERCENT_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d{1,2})?)\\s*%");
+    private static final Pattern FIXED_BRL_PATTERN = Pattern.compile("R\\$\\s*(\\d+(?:\\.\\d{3})*(?:,\\d{1,2})?)");
+    private static final Set<String> IGNORED_VTEX_COUPON_TOKENS = Set.of(
+            "PARA", "EXCLUSIVO", "EXCLUSIVA", "SEMANA", "COPA", "HOJE", "DESCONTO", "OFICIAL",
+            "LOJA", "SITE", "PRIMEIRA", "COMPRA", "GRATIS", "FRETE", "CARRINHO", "CLUBE",
+            "CLIENTES", "ESPECIAL", "SUPER", "MEGA", "PROMO", "OFERTA", "VALIDO", "AQUI"
+    );
 
     private final IntegrationProperties.VtexStore storeConfig;
     private final RestClient restClient;
@@ -83,7 +93,7 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
 
     @Override
     protected List<UnifiedOffer> executeRealSearch(SearchCriteria criteria) {
-        int size = Math.max(24, Math.min(48, criteria.limit() * 2));
+        int size = Math.max(36, Math.min(48, criteria.limit() * 4));
         int page = Math.max(1, criteria.page());
         int from = (page - 1) * size;
         int to = from + size - 1;
@@ -150,6 +160,8 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
         for (JsonNode product : arr) {
             normalizeProduct(product, mode).ifPresent(offers::add);
         }
+        // Mantém a ordem natural da VTEX (estável), promovendo ofertas com cupom real ao topo.
+        offers.sort(Comparator.comparingInt((UnifiedOffer o) -> o.coupon() != null ? 0 : 1));
         return offers;
     }
 
@@ -215,9 +227,12 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
         String reputation = isOfficialStore ? "OFFICIAL_STORE" : "MARKETPLACE";
 
         Instant now = clock.instant();
+        Instant expiresAt = now.plusSeconds(6 * 3600);
+        UnifiedOffer.Coupon coupon = extractCoupon(product, selected.offer(), expiresAt);
         String skuCanonical = deduplicator.computeCanonicalSku(ean, title);
         String contentHash = normalizer.computeContentHash(
-                retailerId, externalId, pricing.currentPrice(), null, true);
+                retailerId, externalId, pricing.currentPrice(),
+                coupon != null ? coupon.code() : null, true);
 
         return Optional.of(new UnifiedOffer(
                 UUID.randomUUID().toString(),
@@ -232,15 +247,67 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
                 urlAffiliate,
                 imageUrl,
                 pricing,
-                null,
+                coupon,
                 new UnifiedOffer.Category(null, canonicalCategory),
                 null,
                 new UnifiedOffer.Seller(retailerId.name(), sellerName, isOfficialStore, reputation),
                 new UnifiedOffer.Shipping(false, null, isOfficialStore ? "OFFICIAL_STORE" : "MARKETPLACE"),
                 new UnifiedOffer.Stock(true, visibleStock),
-                new UnifiedOffer.Timestamps(now, now.plusSeconds(6 * 3600)),
+                new UnifiedOffer.Timestamps(now, expiresAt),
                 contentHash
         ));
+    }
+
+    static UnifiedOffer.Coupon extractCoupon(JsonNode product, JsonNode commercialOffer, Instant expiresAt) {
+        List<String> texts = new ArrayList<>();
+        JsonNode clusters = product != null ? product.path("clusterHighlights") : null;
+        if (clusters != null && clusters.isObject()) {
+            clusters.fields().forEachRemaining(entry -> texts.add(entry.getValue().asText("")));
+        }
+        if (commercialOffer != null && commercialOffer.isObject()) {
+            for (String field : List.of("PromotionTeasers", "Teasers")) {
+                JsonNode arr = commercialOffer.path(field);
+                if (arr.isArray()) {
+                    for (JsonNode t : arr) {
+                        texts.add(t.path("Name").asText(""));
+                    }
+                }
+            }
+        }
+
+        for (String raw : texts) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            Matcher m = VTEX_COUPON_CODE_PATTERN.matcher(raw);
+            while (m.find()) {
+                String code = m.group(1).toUpperCase(Locale.ROOT).replaceAll("^[-_]+|[-_]+$", "");
+                if (code.length() < 4 || IGNORED_VTEX_COUPON_TOKENS.contains(code)) {
+                    continue;
+                }
+                String discountType = null;
+                BigDecimal discountValue = null;
+                Matcher pct = PERCENT_PATTERN.matcher(raw);
+                if (pct.find()) {
+                    BigDecimal val = parseDecimalOrNull(pct.group(1));
+                    if (val != null && val.signum() > 0 && val.compareTo(ONE_HUNDRED) < 0) {
+                        discountType = "PERCENTAGE";
+                        discountValue = val;
+                    }
+                } else {
+                    Matcher fixed = FIXED_BRL_PATTERN.matcher(raw);
+                    if (fixed.find()) {
+                        BigDecimal val = parseDecimalOrNull(fixed.group(1));
+                        if (val != null && val.signum() > 0) {
+                            discountType = "FIXED";
+                            discountValue = val;
+                        }
+                    }
+                }
+                return new UnifiedOffer.Coupon(code, raw.trim(), discountValue, discountType, expiresAt);
+            }
+        }
+        return null;
     }
 
     private SelectedSku trySelectSku(JsonNode item) {

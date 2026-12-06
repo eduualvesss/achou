@@ -788,5 +788,155 @@ class RetailerConnectorsUnitTest {
                 "<meta property=\"og:image\" content=\"https://evil.example.com/x.jpg\">"))
                 .isNull();
     }
+
+    @Test
+    void deveExtrairCuponsReaisDaKabumEVtexESnapshotHttpDaAmazonSemChrome() {
+        IntegrationProperties.LomadeeStore kabumCfg = properties.getRetailers().getKabum();
+        kabumCfg.setEnabled(true);
+        kabumCfg.setSandboxMode(false);
+        properties.getLomadee().setApiKey("");
+        properties.getLomadee().setSourceId("");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String kabumWithCoupons = """
+                {
+                  "data": [
+                    {
+                      "id": "1051918",
+                      "attributes": {
+                        "title": "Fonte MSI MAG BN65A 650W",
+                        "menu": "Hardware/Fontes",
+                        "price": 349.90,
+                        "old_price": 377.77,
+                        "price_with_discount": 314.90,
+                        "available": true,
+                        "is_marketplace": false,
+                        "product_link": "fonte-msi-650w",
+                        "photos": { "g": ["https://images.kabum.com.br/produtos/fotos/1051918/f.jpg"] },
+                        "stamps": {
+                          "id": 1913,
+                          "title": "CUPOM ESQUENTA",
+                          "description": "Use o cupom ESQUENTA e ganhe 5% OFF neste item."
+                        }
+                      }
+                    },
+                    {
+                      "id": "1072445",
+                      "attributes": {
+                        "title": "Smartphone Pro 512GB",
+                        "menu": "Celulares",
+                        "price": 12777.77,
+                        "old_price": 14998.89,
+                        "available": true,
+                        "is_marketplace": false,
+                        "product_link": "smartphone-pro-512",
+                        "photos": { "g": ["https://images.kabum.com.br/produtos/fotos/1072445/p.jpg"] },
+                        "offer": {
+                          "price": 12777.77,
+                          "price_with_discount": 12200.00,
+                          "ends_at": 4000000000
+                        },
+                        "stamps": [
+                          {
+                            "id": 2693,
+                            "title": "CUPOM MORDIDA600",
+                            "description": "Use o cupom MORDIDA600 e ganhe R$ 600 OFF neste item."
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+                """;
+
+        server.expect(requestTo(startsWith("https://servicespub.prod.api.aws.grupokabum.com.br/catalog/v2/products")))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(kabumWithCoupons, MediaType.APPLICATION_JSON));
+
+        KabumHybridConnector kabumConnector = new KabumHybridConnector(
+                kabumCfg, properties, resilience, normalizer, deduplicator, fixedClock, builder.build(), objectMapper);
+        List<UnifiedOffer> kabumOffers = kabumConnector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.KABUM), true, 1, 10));
+        server.verify();
+
+        assertThat(kabumOffers).hasSize(2);
+        assertThat(kabumOffers).anySatisfy(o -> {
+            assertThat(o.externalId()).isEqualTo("1051918");
+            assertThat(o.coupon()).isNotNull();
+            assertThat(o.coupon().code()).isEqualTo("ESQUENTA");
+            assertThat(o.coupon().discountType()).isEqualTo("PERCENTAGE");
+            assertThat(o.coupon().discountValue()).isEqualByComparingTo("5");
+        });
+        assertThat(kabumOffers).anySatisfy(o -> {
+            assertThat(o.externalId()).isEqualTo("1072445");
+            assertThat(o.coupon()).isNotNull();
+            assertThat(o.coupon().code()).isEqualTo("MORDIDA600");
+            assertThat(o.coupon().discountType()).isEqualTo("FIXED");
+            assertThat(o.coupon().discountValue()).isEqualByComparingTo("600");
+        });
+
+        RestClient.Builder vtexBuilder = RestClient.builder();
+        MockRestServiceServer vtexServer = MockRestServiceServer.bindTo(vtexBuilder).build();
+        String vtexJson = """
+                [
+                  {
+                    "productId": "1418",
+                    "productName": "Notebook Gamer Predator Helios Neo",
+                    "link": "https://br-store.acer.com/notebook-predator/p",
+                    "clusterHighlights": { "1": "Selo - Cupom PREBLACK" },
+                    "items": [
+                      {
+                        "itemId": "1",
+                        "images": [{ "imageUrl": "https://acerstore.vteximg.com.br/arquivos/ids/1/n.jpg" }],
+                        "sellers": [{ "sellerDefault": true, "commertialOffer": { "Price": 6999.00, "ListPrice": 8999.00, "AvailableQuantity": 5, "IsAvailable": true } }]
+                      }
+                    ]
+                  },
+                  {
+                    "productId": "519",
+                    "productName": "Liquidificador Oster",
+                    "link": "https://www.oster.com.br/liq/p",
+                    "clusterHighlights": { "1": "OST - Cupom da Semana", "2": "Cupom Copa 10%" },
+                    "items": [
+                      {
+                        "itemId": "2",
+                        "images": [{ "imageUrl": "https://jcsbrasil.vteximg.com.br/arquivos/ids/1/l.jpg" }],
+                        "sellers": [{ "sellerDefault": true, "commertialOffer": { "Price": 199.90, "ListPrice": 299.90, "AvailableQuantity": 10, "IsAvailable": true } }]
+                      }
+                    ]
+                  }
+                ]
+                """;
+        vtexServer.expect(requestTo(startsWith("https://br-store.acer.com/api/catalog_system/pub/products/search")))
+                .andRespond(withSuccess(vtexJson, MediaType.APPLICATION_JSON));
+        VtexPublicRetailerConnector acerConnector = new VtexPublicRetailerConnector(
+                RetailerId.ACER, properties.getRetailers().getAcer(), properties,
+                resilience, normalizer, deduplicator, fixedClock, vtexBuilder.build(), objectMapper);
+        List<UnifiedOffer> acerOffers = acerConnector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.ACER), true, 1, 10));
+        vtexServer.verify();
+        assertThat(acerOffers).hasSize(2);
+        UnifiedOffer withCode = acerOffers.stream().filter(o -> "1418".equals(o.externalId())).findFirst().orElseThrow();
+        UnifiedOffer withoutCode = acerOffers.stream().filter(o -> "519".equals(o.externalId())).findFirst().orElseThrow();
+        assertThat(withCode.coupon()).isNotNull();
+        assertThat(withCode.coupon().code()).isEqualTo("PREBLACK");
+        assertThat(withoutCode.coupon()).isNull();
+
+        String amzHtml = """
+                <html><head><meta property="og:image" content="https://m.media-amazon.com/images/I/61aCuWauwBL._AC_SL1000_.jpg"></head>
+                <body>
+                  <span class="a-price priceToPay"><span class="a-price-whole">449<span class="a-price-decimal">,</span></span><span class="a-price-fraction">90</span></span>
+                  <span class="basisPrice"><span class="a-offscreen">R$&nbsp;649,00</span></span>
+                </body></html>
+                """;
+        var snap = AmazonConnector.extractLiveSnapshotFromHtml(amzHtml, fixedClock.instant());
+        assertThat(snap).isPresent();
+        assertThat(snap.get().currentPrice()).isEqualByComparingTo("449.90");
+        assertThat(snap.get().originalPrice()).isEqualByComparingTo("649.00");
+        assertThat(snap.get().imageUrl()).isEqualTo("https://m.media-amazon.com/images/I/61aCuWauwBL._AC_SL1000_.jpg");
+        assertThat(AmazonConnector.extractLiveSnapshotFromHtml("<html>validateCaptcha</html>")).isEmpty();
+    }
 }
 

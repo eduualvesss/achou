@@ -11,7 +11,7 @@ const APPROVED_OFFERS_SQL = `
     texto_parcelamento, percentual_desconto, custo_efetivo_brl,
     desconto_real_calculado, desconto_real_verificado,
     preco_medio_30d, preco_mediana_30d, menor_preco_90d,
-    internacional, imposto_estimado, codigo_cupom, valor_cupom,
+    internacional, imposto_estimado, codigo_cupom, descricao_cupom, tipo_cupom, valor_cupom,
     frete_gratis, custo_frete_minimo, avaliacao_media, total_avaliacoes,
     total_vendidos, vendedor_nome, loja_oficial, estoque_disponivel,
     em_estoque, score_qualidade, status_filtro, status_publicacao,
@@ -21,7 +21,7 @@ const APPROVED_OFFERS_SQL = `
     AND em_estoque = true
     AND expira_em > NOW()
     AND ($1::boolean = false OR modo_origem <> 'SANDBOX')
-  ORDER BY score_qualidade DESC NULLS LAST, coletado_em DESC
+  ORDER BY score_qualidade DESC NULLS LAST, atualizado_em DESC, coletado_em DESC
   LIMIT $2
 `;
 
@@ -123,6 +123,8 @@ export function mapOfferRow(row) {
     isInternational: Boolean(row.internacional),
     estimatedImportTax: toNum(row.imposto_estimado),
     couponCode: row.codigo_cupom ?? undefined,
+    couponDescription: row.descricao_cupom ?? undefined,
+    couponType: row.tipo_cupom ?? undefined,
     couponDiscountValue: toNum(row.valor_cupom),
     freeShipping: Boolean(row.frete_gratis),
     minShippingCost: toNum(row.custo_frete_minimo),

@@ -306,6 +306,57 @@ class OfferQualityFilterEngineTest {
         }
     }
 
+    @Test
+    void deveAprovarMelhoriaDePrecoOuCupomSemInflacaoDeOriginalERejeitarMetadeDoDobro() {
+        PriceStatisticsCalculator.PriceHistoryStats promoMedianStats = new PriceStatisticsCalculator.PriceHistoryStats(
+                new BigDecimal("500.00"),
+                new BigDecimal("500.00"),
+                new BigDecimal("499.00"),
+                4,
+                4,
+                new BigDecimal("1000.00")
+        );
+
+        UnifiedOfferDto betterOffer = buildOffer(
+                RetailerId.KABUM,
+                DataSourceMode.REAL,
+                new BigDecimal("450.00"),
+                new BigDecimal("1000.00"),
+                new BigDecimal("55.00"),
+                false,
+                BigDecimal.ZERO,
+                new UnifiedOfferDto.Coupon("ESQUENTA", "5% OFF", new BigDecimal("5"), "PERCENTAGE", now.plusSeconds(3600)),
+                new BigDecimal("4.8"),
+                true,
+                20,
+                true,
+                "https://www.kabum.com.br/produto/1051918"
+        );
+        OfferQualityFilterEngine.EvaluationOutcome improved = engine.evaluate(betterOffer, store, promoMedianStats, now);
+        assertThat(improved.approved()).isTrue();
+        assertThat(improved.realDiscountVerified()).isTrue();
+        assertThat(improved.realDiscountPercentage()).isGreaterThan(new BigDecimal("50.00"));
+
+        UnifiedOfferDto inflatedFake = buildOffer(
+                RetailerId.KABUM,
+                DataSourceMode.REAL,
+                new BigDecimal("520.00"),
+                new BigDecimal("1500.00"),
+                new BigDecimal("65.33"),
+                false,
+                BigDecimal.ZERO,
+                null,
+                new BigDecimal("4.8"),
+                true,
+                20,
+                true,
+                "https://www.kabum.com.br/produto/1051918"
+        );
+        OfferQualityFilterEngine.EvaluationOutcome rejected = engine.evaluate(inflatedFake, store, promoMedianStats, now);
+        assertThat(rejected.approved()).isFalse();
+        assertThat(rejected.rejectionReasons()).anyMatch(r -> r.startsWith("FAKE_DISCOUNT_DETECTED"));
+    }
+
     private UnifiedOfferDto buildOffer(
             RetailerId retailer,
             DataSourceMode mode,

@@ -251,7 +251,9 @@ function openDetail(o){
 }
 function couponRow(o){
   const row=el('div','coupon');
-  row.append(el('span','coupon-label','Cupom'),el('code','coupon-code',o.couponCode));
+  const benefit=o.couponValue>0?((String(o.couponType||'').toUpperCase()==='PERCENTAGE'||String(o.couponType||'').toUpperCase()==='PERCENT')?` (−${Math.round(o.couponValue)}%)`:` (−${money(o.couponValue)})`):'';
+  row.append(el('span','coupon-label','Cupom'+benefit),el('code','coupon-code',o.couponCode));
+  if(o.couponDescription)row.title=o.couponDescription;
   const b=el('button','copy-btn');b.type='button';b.append(icon('copy'),el('span','','Copiar'));
   b.addEventListener('click',async()=>{
     try{await navigator.clipboard.writeText(o.couponCode);b.replaceChildren(icon('check'),el('span','','Copiado'));replay(b,'pop');toast('Cupom '+o.couponCode+' copiado','ticket')}
@@ -479,6 +481,7 @@ async function requestCollect({force=false,termo=''}={}){
   if(!res.ok)throw Error('HTTP '+res.status);
   const data=await res.json();
   if(!Array.isArray(data.offers))throw Error('formato');
+  saveCachedOffers(data);
   return data;
 }
 function paintStatus(data){

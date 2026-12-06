@@ -9,7 +9,10 @@ import com.ecommerce.filtros.repository.LoteAvaliacaoFiltroRepository;
 import com.ecommerce.filtros.repository.OfertaExternaRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("local")
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class FilterApiIntegrationTest {
 
     @Autowired
@@ -53,6 +57,7 @@ class FilterApiIntegrationTest {
     private LoteAvaliacaoFiltroRepository loteRepository;
 
     @Test
+    @Order(1)
     void deveValidarActuatorFlywayAutenticacaoIdempotenciaEAntiFraudeHistorica() throws Exception {
         long historyBeforeTest = historicoRepository.count();
 
@@ -238,6 +243,7 @@ class FilterApiIntegrationTest {
     }
 
     @Test
+    @Order(2)
     void deveSuportarItensDuplicadosNoLotePercentualExtremoERotaInexistente404() throws Exception {
         Instant now = Instant.now();
         UnifiedOfferDto base1 = sampleRealOffer(
@@ -295,6 +301,126 @@ class FilterApiIntegrationTest {
         mockMvc.perform(get("/api/filtros/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
+    @Order(3)
+    void deveExpirarOfertasObsoletasQuandoFullStoreSyncEstiverAtivo() throws Exception {
+        Instant now = Instant.now();
+        UnifiedOfferDto offerOld = sampleRealOffer(
+                "KBM-OLD-001",
+                new BigDecimal("299.90"),
+                new BigDecimal("499.90"),
+                new BigDecimal("40.01"),
+                "sha256:aaa111",
+                now
+        );
+        FilterBatchRequest firstSync = new FilterBatchRequest(
+                "batch-sync-1-" + UUID.randomUUID(),
+                now,
+                "catalogo-promocoes",
+                List.of(new UnifiedOfferDto(
+                        offerOld.internalId(), RetailerId.KABUM, "KABUM_PUBLIC_CATALOG", DataSourceMode.REAL,
+                        "KBM-OLD-001", null, "SKU-OLD", offerOld.title(),
+                        offerOld.urlOriginal(), offerOld.urlAffiliate(), offerOld.imageUrl(), offerOld.pricing(),
+                        offerOld.coupon(), offerOld.category(), offerOld.rating(), offerOld.seller(), offerOld.shipping(),
+                        offerOld.stock(), offerOld.timestamps(), offerOld.contentHash()
+                )),
+                true
+        );
+        mockMvc.perform(post("/api/v1/filter/offers:evaluate-batch")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .header("X-Idempotency-Key", "idem-sync-1-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(firstSync)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.approved").value(1));
+
+        UnifiedOfferDto offerNew = new UnifiedOfferDto(
+                offerOld.internalId(), RetailerId.KABUM, "KABUM_PUBLIC_CATALOG", DataSourceMode.REAL,
+                "KBM-NEW-002", null, "SKU-NEW", "Novo Produto KaBuM",
+                offerOld.urlOriginal(), offerOld.urlAffiliate(), offerOld.imageUrl(), offerOld.pricing(),
+                new UnifiedOfferDto.Coupon("ESQUENTA", "5% OFF", new BigDecimal("5"), "PERCENTAGE", now.plusSeconds(3600)),
+                offerOld.category(), offerOld.rating(), offerOld.seller(), offerOld.shipping(),
+                offerOld.stock(), offerOld.timestamps(), "sha256:bbb222"
+        );
+        FilterBatchRequest secondSync = new FilterBatchRequest(
+                "batch-sync-2-" + UUID.randomUUID(),
+                now.plusSeconds(1800),
+                "catalogo-promocoes",
+                List.of(offerNew),
+                true
+        );
+        mockMvc.perform(post("/api/v1/filter/offers:evaluate-batch")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .header("X-Idempotency-Key", "idem-sync-2-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(secondSync)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.approved").value(1));
+
+        assertThat(ofertaRepository.findByIdLojaAndIdExterno("KABUM", "KBM-OLD-001"))
+                .isPresent()
+                .get()
+                .satisfies(o -> assertThat(o.getStatusFiltro().name()).isEqualTo("EXPIRED"));
+        assertThat(ofertaRepository.findByIdLojaAndIdExterno("KABUM", "KBM-NEW-002"))
+                .isPresent()
+                .get()
+                .satisfies(o -> {
+                    assertThat(o.getStatusFiltro().name()).isEqualTo("APPROVED");
+                    assertThat(o.getCodigoCupom()).isEqualTo("ESQUENTA");
+                });
+
+        // Oferta ja aprovada sem cupom (custo efetivo 299.90) que ganha cupom sem valor numerico (mesmo custo efetivo, hash novo)
+        // deve permanecer APPROVED com codigo_cupom atualizado.
+        UnifiedOfferDto acerNoCoupon = new UnifiedOfferDto(
+                offerOld.internalId(), RetailerId.ACER, "VTEX_PUBLIC_API", DataSourceMode.REAL,
+                "ACER-COUPON-001", null, "SKU-ACER", "Notebook Acer",
+                offerOld.urlOriginal(), offerOld.urlAffiliate(), offerOld.imageUrl(), offerOld.pricing(),
+                null,
+                offerOld.category(), offerOld.rating(), offerOld.seller(), offerOld.shipping(),
+                offerOld.stock(), offerOld.timestamps(), "sha256:acer111"
+        );
+        mockMvc.perform(post("/api/v1/filter/offers:evaluate-batch")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .header("X-Idempotency-Key", "idem-acer-1-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new FilterBatchRequest(
+                                "batch-acer-1-" + UUID.randomUUID(), now.plusSeconds(2100),
+                                "catalogo-promocoes", List.of(acerNoCoupon), false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.approved").value(1));
+
+        UnifiedOfferDto gainCouponSamePrice = new UnifiedOfferDto(
+                offerOld.internalId(), RetailerId.ACER, "VTEX_PUBLIC_API", DataSourceMode.REAL,
+                "ACER-COUPON-001", null, "SKU-ACER", "Notebook Acer",
+                offerOld.urlOriginal(), offerOld.urlAffiliate(), offerOld.imageUrl(), offerOld.pricing(),
+                new UnifiedOfferDto.Coupon("PREBLACK", "Selo - Cupom PREBLACK", null, null, now.plusSeconds(7200)),
+                offerOld.category(), offerOld.rating(), offerOld.seller(), offerOld.shipping(),
+                offerOld.stock(), offerOld.timestamps(), "sha256:acer222"
+        );
+        FilterBatchRequest thirdSync = new FilterBatchRequest(
+                "batch-sync-3-" + UUID.randomUUID(),
+                now.plusSeconds(2400),
+                "catalogo-promocoes",
+                List.of(gainCouponSamePrice),
+                true
+        );
+        mockMvc.perform(post("/api/v1/filter/offers:evaluate-batch")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .header("X-Idempotency-Key", "idem-sync-3-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(thirdSync)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.approved").value(1));
+
+        assertThat(ofertaRepository.findByIdLojaAndIdExterno("ACER", "ACER-COUPON-001"))
+                .isPresent()
+                .get()
+                .satisfies(o -> {
+                    assertThat(o.getStatusFiltro().name()).isEqualTo("APPROVED");
+                    assertThat(o.getCodigoCupom()).isEqualTo("PREBLACK");
+                });
     }
 
     private UnifiedOfferDto sampleRealOffer(

@@ -88,14 +88,18 @@ public class OfferSearchOrchestratorService {
 
         FilterDispatchOutcome dispatchOutcome = null;
         if (dispatchToFilter) {
-            List<UnifiedOffer> unseenOffers = forceRefresh
+            boolean isFullUnfilteredSync = forceRefresh
+                    && (criteria.keyword() == null || criteria.keyword().isBlank())
+                    && (criteria.category() == null || criteria.category().isBlank())
+                    && criteria.maxPriceBrl() == null;
+            List<UnifiedOffer> toDispatch = forceRefresh
                     ? finalOffers.stream().limit(200).toList()
                     : deduplicator.filterUnseenForDispatch(finalOffers);
-            dispatchOutcome = filterServiceClient.dispatchBatch(unseenOffers, correlationId);
+            dispatchOutcome = filterServiceClient.dispatchBatch(toDispatch, correlationId, isFullUnfilteredSync);
             if (!forceRefresh
                     && !"SENT".equals(dispatchOutcome.status())
                     && !"SKIPPED_EMPTY_OR_ALREADY_SEEN".equals(dispatchOutcome.status())) {
-                deduplicator.unmarkDispatched(unseenOffers);
+                deduplicator.unmarkDispatched(toDispatch);
             }
         }
 

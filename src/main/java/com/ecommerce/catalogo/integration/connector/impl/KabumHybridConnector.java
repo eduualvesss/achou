@@ -18,11 +18,14 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Conector hibrido do KaBuM!:
  * - Quando LOMADEE_API_KEY e LOMADEE_SOURCE_ID estao configuradas, usa a rede oficial de afiliados Lomadee.
- * - Sem chaves privadas, coleta ofertas oficiais diretas em tempo real via catalogo publico v2 do KaBuM!.
+ * - Sem chaves privadas, coleta ofertas oficiais diretas em tempo real via catalogo publico v2 do KaBuM!,
+ *   incluindo cupons reais presentes nos selos oficiais do anuncio.
  */
 public class KabumHybridConnector extends LomadeeRetailerConnector {
 
@@ -32,6 +35,14 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
     private static final BigDecimal MIN_REAL_PRICE = new BigDecimal("20.00");
     private static final BigDecimal MIN_DISCOUNT_PCT = new BigDecimal("15.00");
     private static final BigDecimal MAX_DISCOUNT_PCT = new BigDecimal("90.00");
+    private static final Pattern COUPON_CODE_PATTERN = Pattern.compile(
+            "(?i)(?:use o cupom|cupom)\\s+([A-Z0-9_-]{3,24})");
+    private static final Pattern PERCENT_DISCOUNT_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d{1,2})?)\\s*%");
+    private static final Pattern FIXED_DISCOUNT_PATTERN = Pattern.compile("R\\$\\s*(\\d+(?:\\.\\d{3})*(?:,\\d{1,2})?)");
+    private static final Set<String> IGNORED_COUPON_TOKENS = Set.of(
+            "DE", "DA", "DO", "DAS", "DOS", "PARA", "COM", "POR", "EM", "NO", "NA",
+            "OFF", "SITE", "APP", "LOJA", "OFICIAL", "APLICADO", "DESCONTO", "KABUM", "VIP", "LIMITADO"
+    );
 
     private final RestClient publicClient;
     private final ObjectMapper mapper;
@@ -78,29 +89,41 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
         if (super.hasRealCredentials()) {
             return super.executeRealSearch(criteria);
         }
-        int pageSize = Math.max(20, Math.min(40, criteria.limit() * 2));
-        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(publicApiUrl)
-                .queryParam("page_number", Math.max(1, criteria.page()))
-                .queryParam("page_size", pageSize)
-                .queryParam("facet_filters", HAS_OFFER_FILTER_B64)
-                .queryParam("sort", "most_searched");
-        if (notBlank(criteria.keyword())) {
-            builder.queryParam("query", criteria.keyword().trim());
+        int basePage = Math.max(1, criteria.page());
+        int pageCount = notBlank(criteria.keyword()) ? 1 : 2;
+        int pageSize = 40;
+
+        Map<String, UnifiedOffer> byId = new LinkedHashMap<>();
+        for (int p = 0; p < pageCount; p++) {
+            UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(publicApiUrl)
+                    .queryParam("page_number", basePage + p)
+                    .queryParam("page_size", pageSize)
+                    .queryParam("facet_filters", HAS_OFFER_FILTER_B64)
+                    .queryParam("sort", "most_searched");
+            if (notBlank(criteria.keyword())) {
+                builder.queryParam("query", criteria.keyword().trim());
+            }
+
+            URI uri = builder.build().encode().toUri();
+            JsonNode root = VtexPublicRetailerConnector.fetchJsonHandlingGzip(
+                    publicClient, uri, mapper, RetailerId.KABUM, "{\"data\":[]}");
+            JsonNode data = root.path("data");
+            if (!data.isArray() || data.isEmpty()) {
+                break;
+            }
+            for (JsonNode item : data) {
+                normalizePublicItem(item).ifPresent(offer -> byId.putIfAbsent(offer.externalId(), offer));
+            }
+            if (data.size() < pageSize) {
+                break;
+            }
         }
 
-        URI uri = builder.build().encode().toUri();
-        JsonNode root = VtexPublicRetailerConnector.fetchJsonHandlingGzip(
-                publicClient, uri, mapper, RetailerId.KABUM, "{\"data\":[]}");
-        JsonNode data = root.path("data");
-        if (!data.isArray()) {
-            return List.of();
-        }
-
-        List<UnifiedOffer> offers = new ArrayList<>();
-        for (JsonNode item : data) {
-            normalizePublicItem(item).ifPresent(offers::add);
-        }
-        return offers;
+        List<UnifiedOffer> sorted = new ArrayList<>(byId.values());
+        sorted.sort(Comparator
+                .comparingInt((UnifiedOffer o) -> o.coupon() != null ? 0 : 1)
+                .thenComparing((UnifiedOffer o) -> effectiveDiscountScore(o), Comparator.reverseOrder()));
+        return sorted;
     }
 
     private Optional<UnifiedOffer> normalizePublicItem(JsonNode item) {
@@ -127,8 +150,8 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
         JsonNode offerNode = attrs.path("offer");
         BigDecimal currentPrice;
         BigDecimal pixPrice;
-        String promoBadge = null;
-        Instant expiresAt = clock.instant().plusSeconds(6 * 3600);
+        Instant now = clock.instant();
+        Instant expiresAt = now.plusSeconds(6 * 3600);
 
         if (offerNode.isObject()) {
             BigDecimal offerCard = parseDecimalOrNull(offerNode.path("price").asText(null));
@@ -136,10 +159,8 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
             currentPrice = (offerPix != null && offerPix.signum() > 0) ? offerPix : offerCard;
             pixPrice = offerPix;
             originalPrice = pickMax(originalPrice, offerCard);
-            promoBadge = offerNode.path("name").asText(null);
             long endsAt = offerNode.path("ends_at").asLong(0L);
             Instant candidateExp = endsAt > 0 ? Instant.ofEpochSecond(endsAt) : null;
-            Instant now = clock.instant();
             if (candidateExp != null && candidateExp.isAfter(now) && candidateExp.isBefore(now.plusSeconds(30L * 86400))) {
                 expiresAt = candidateExp;
             }
@@ -153,7 +174,10 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
                 || originalPrice == null || originalPrice.compareTo(currentPrice) <= 0) {
             return Optional.empty();
         }
-        BigDecimal discountPct = originalPrice.subtract(currentPrice)
+
+        UnifiedOffer.Coupon coupon = extractStampCoupon(attrs.path("stamps"), expiresAt);
+        BigDecimal effectivePrice = computeEffectivePriceWithCoupon(currentPrice, coupon);
+        BigDecimal discountPct = originalPrice.subtract(effectivePrice)
                 .multiply(ONE_HUNDRED)
                 .divide(originalPrice, 2, RoundingMode.HALF_UP);
         if (discountPct.compareTo(MIN_DISCOUNT_PCT) < 0 || discountPct.compareTo(MAX_DISCOUNT_PCT) > 0) {
@@ -194,10 +218,10 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
             stockQty = attrs.path("stock").asInt();
         }
 
-        Instant now = clock.instant();
         String skuCanonical = deduplicator.computeCanonicalSku(null, title);
         String contentHash = normalizer.computeContentHash(
-                RetailerId.KABUM, externalId, pricing.currentPrice(), null, true);
+                RetailerId.KABUM, externalId, pricing.currentPrice(),
+                coupon != null ? coupon.code() : null, true);
 
         return Optional.of(new UnifiedOffer(
                 UUID.randomUUID().toString(),
@@ -212,7 +236,7 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
                 urlAffiliate,
                 imageUrl,
                 pricing,
-                null,
+                coupon,
                 new UnifiedOffer.Category(attrs.path("menu").asText(null), category),
                 rating,
                 new UnifiedOffer.Seller("KABUM", "KaBuM! Oficial", true, "OFFICIAL_STORE"),
@@ -221,6 +245,100 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
                 new UnifiedOffer.Timestamps(now, expiresAt),
                 contentHash
         ));
+    }
+
+    static UnifiedOffer.Coupon extractStampCoupon(JsonNode stampsNode, Instant validUntil) {
+        if (stampsNode == null || stampsNode.isMissingNode() || stampsNode.isNull()) {
+            return null;
+        }
+        Iterable<JsonNode> candidates = stampsNode.isArray()
+                ? stampsNode
+                : (stampsNode.isObject() ? List.of(stampsNode) : List.of());
+        for (JsonNode stamp : candidates) {
+            if (!stamp.isObject()) {
+                continue;
+            }
+            String title = stamp.path("title").asText("").trim();
+            String name = stamp.path("name").asText("").trim();
+            String desc = stamp.path("description").asText("").trim();
+            String combined = (title + " " + name + " " + desc).trim();
+            if (!combined.toLowerCase(Locale.ROOT).contains("cupom")) {
+                continue;
+            }
+            String code = extractValidCouponCode(desc);
+            if (code == null) {
+                code = extractValidCouponCode(title);
+            }
+            if (code == null) {
+                code = extractValidCouponCode(name);
+            }
+            if (code == null) {
+                continue;
+            }
+
+            String discountType = null;
+            BigDecimal discountValue = null;
+            Matcher pct = PERCENT_DISCOUNT_PATTERN.matcher(combined);
+            if (pct.find()) {
+                discountValue = parseDecimalOrNull(pct.group(1));
+                if (discountValue != null && discountValue.signum() > 0 && discountValue.compareTo(ONE_HUNDRED) < 0) {
+                    discountType = "PERCENTAGE";
+                } else {
+                    discountValue = null;
+                }
+            } else {
+                Matcher fixed = FIXED_DISCOUNT_PATTERN.matcher(combined);
+                if (fixed.find()) {
+                    discountValue = parseDecimalOrNull(fixed.group(1));
+                    if (discountValue != null && discountValue.signum() > 0) {
+                        discountType = "FIXED";
+                    } else {
+                        discountValue = null;
+                    }
+                }
+            }
+            String cleanDesc = !desc.isBlank() ? desc : title;
+            return new UnifiedOffer.Coupon(code, cleanDesc, discountValue, discountType, validUntil);
+        }
+        return null;
+    }
+
+    private static String extractValidCouponCode(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        Matcher m = COUPON_CODE_PATTERN.matcher(text);
+        while (m.find()) {
+            String candidate = m.group(1).toUpperCase(Locale.ROOT).replaceAll("^[-_]+|[-_]+$", "");
+            if (candidate.length() >= 4 && !IGNORED_COUPON_TOKENS.contains(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static BigDecimal computeEffectivePriceWithCoupon(BigDecimal currentPrice, UnifiedOffer.Coupon coupon) {
+        if (currentPrice == null || coupon == null || coupon.discountValue() == null || coupon.discountValue().signum() <= 0) {
+            return currentPrice;
+        }
+        BigDecimal discount;
+        if ("PERCENTAGE".equalsIgnoreCase(coupon.discountType())) {
+            discount = currentPrice.multiply(coupon.discountValue()).divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP);
+        } else {
+            discount = coupon.discountValue();
+        }
+        return currentPrice.subtract(discount).max(MIN_REAL_PRICE);
+    }
+
+    private static BigDecimal effectiveDiscountScore(UnifiedOffer offer) {
+        if (offer.pricing() == null || offer.pricing().originalPrice() == null
+                || offer.pricing().originalPrice().signum() <= 0 || offer.pricing().currentPrice() == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal eff = computeEffectivePriceWithCoupon(offer.pricing().currentPrice(), offer.coupon());
+        return offer.pricing().originalPrice().subtract(eff)
+                .multiply(ONE_HUNDRED)
+                .divide(offer.pricing().originalPrice(), 2, RoundingMode.HALF_UP);
     }
 
     private static BigDecimal pickMax(BigDecimal a, BigDecimal b) {

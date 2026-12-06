@@ -117,16 +117,37 @@ public class OfferQualityFilterEngine {
 
             if (historyStats.hasMedian30d()) {
                 BigDecimal median30d = historyStats.medianPrice30d();
-                realDiscountPct = ONE_HUNDRED.multiply(
+                BigDecimal discountVsMedian = ONE_HUNDRED.multiply(
                         BigDecimal.ONE.subtract(effectiveCostBrl.divide(median30d, 6, RoundingMode.HALF_UP))
                 ).setScale(2, RoundingMode.HALF_UP);
 
-                if (realDiscountPct.compareTo(minDiscountRequired) < 0) {
-                    reasons.add(String.format(Locale.US,
-                            "FAKE_DISCOUNT_DETECTED: Custo efetivo atual (R$ %.2f) representa desconto real de %.2f%% sobre a mediana 30d (R$ %.2f), abaixo do minimo %.2f%%.",
-                            effectiveCostBrl, realDiscountPct, median30d, minDiscountRequired));
-                } else {
+                if (discountVsMedian.compareTo(minDiscountRequired) >= 0) {
+                    realDiscountPct = discountVsMedian;
                     realDiscountVerified = true;
+                } else {
+                    BigDecimal originalPrice = offer.pricing().originalPrice();
+                    BigDecimal medianOriginal = historyStats.medianOriginalPrice30d();
+                    boolean notInflatedOriginal = medianOriginal != null
+                            && originalPrice != null
+                            && originalPrice.compareTo(medianOriginal.multiply(new BigDecimal("1.02"))) <= 0;
+                    boolean improvedOverPromoMedian = effectiveCostBrl.compareTo(median30d) < 0;
+                    BigDecimal discountVsOriginal = (originalPrice != null && originalPrice.compareTo(effectiveCostBrl) > 0)
+                            ? ONE_HUNDRED.multiply(BigDecimal.ONE.subtract(effectiveCostBrl.divide(originalPrice, 6, RoundingMode.HALF_UP)))
+                                    .setScale(2, RoundingMode.HALF_UP)
+                            : null;
+
+                    if (improvedOverPromoMedian
+                            && notInflatedOriginal
+                            && discountVsOriginal != null
+                            && discountVsOriginal.compareTo(minDiscountRequired) >= 0) {
+                        realDiscountPct = discountVsOriginal;
+                        realDiscountVerified = true;
+                    } else {
+                        realDiscountPct = discountVsMedian;
+                        reasons.add(String.format(Locale.US,
+                                "FAKE_DISCOUNT_DETECTED: Custo efetivo atual (R$ %.2f) representa desconto real de %.2f%% sobre a mediana 30d (R$ %.2f), abaixo do minimo %.2f%%.",
+                                effectiveCostBrl, discountVsMedian, median30d, minDiscountRequired));
+                    }
                 }
             } else {
                 // Cold-start sem historico previo: avalia desconto efetivo (incluindo imposto e frete) contra originalPrice
