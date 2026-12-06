@@ -13,6 +13,8 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
@@ -24,6 +26,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
 
 /**
  * Conector público em tempo real para lojas oficiais brasileiras com API aberta VTEX Catalog System
@@ -419,19 +422,32 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
 
     private JsonNode executeVtexGet(URI uri) {
         try {
-            String resp = restClient.get()
+            byte[] raw = restClient.get()
                     .uri(uri)
                     .accept(MediaType.APPLICATION_JSON)
+                    .header("Accept-Encoding", "identity")
                     .header("User-Agent", "AchoOfertasBot/1.0 (+https://acho-ofertas.vercel.app)")
                     .retrieve()
-                    .body(String.class);
-            return objectMapper.readTree(resp == null ? "[]" : resp);
+                    .body(byte[].class);
+            if (raw == null || raw.length == 0) {
+                return objectMapper.readTree("[]");
+            }
+            if (isGzip(raw)) {
+                try (InputStream gzip = new GZIPInputStream(new ByteArrayInputStream(raw))) {
+                    return objectMapper.readTree(gzip);
+                }
+            }
+            return objectMapper.readTree(raw);
         } catch (org.springframework.web.client.RestClientException e) {
             throw e;
         } catch (Exception e) {
             throw new ConnectorExecutionException(
                     retailerId, "Erro ao processar resposta VTEX (" + retailerId + "): " + e.getMessage(), false, e);
         }
+    }
+
+    private static boolean isGzip(byte[] raw) {
+        return raw.length >= 2 && (raw[0] & 0xFF) == 0x1F && (raw[1] & 0xFF) == 0x8B;
     }
 
     private static String trimTrailingSlash(String url) {

@@ -20,12 +20,25 @@ const csp = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 's
 const RETRY_STATUSES = new Set([502, 503, 504]);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function fetchWithRetry(url, makeOptions, retries = 1) {
+async function isRetryableColdStart(response) {
+  if (RETRY_STATUSES.has(response.status)) return true;
+  if (response.status === 500 && typeof response.clone === 'function') {
+    try {
+      const snippet = await response.clone().text();
+      return snippet.includes('FUNCTION_INVOCATION_FAILED');
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function fetchWithRetry(url, makeOptions, retries = 2) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const response = await fetch(url, makeOptions());
-      if (!RETRY_STATUSES.has(response.status) || attempt === retries) {
+      if (!(await isRetryableColdStart(response)) || attempt === retries) {
         return response;
       }
       lastError = Error('upstream HTTP ' + response.status);
@@ -33,7 +46,7 @@ async function fetchWithRetry(url, makeOptions, retries = 1) {
       lastError = error;
       if (attempt === retries) throw error;
     }
-    await sleep(2000);
+    await sleep(2500);
   }
   throw lastError;
 }
@@ -46,7 +59,7 @@ async function fetchUpstream() {
     const response = await fetchWithRetry(
       base,
       () => ({signal: AbortSignal.timeout(timeoutMs), headers}),
-      1,
+      2,
     );
     if (!response.ok) throw Error('upstream HTTP ' + response.status);
     const result = normalizeOffers(await response.json(), fetchedAt);
@@ -108,7 +121,7 @@ async function runCollect({termo = '', force = false} = {}) {
       const res = await fetchWithRetry(
         target.href,
         () => ({method: 'POST', headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(collectTimeoutMs)}),
-        1,
+        2,
       );
       if (!res.ok) throw Error('search HTTP ' + res.status);
       const payload = await res.json().catch(() => ({}));

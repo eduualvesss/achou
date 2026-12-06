@@ -17,12 +17,15 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
+import java.util.zip.GZIPOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -476,6 +479,58 @@ class RetailerConnectorsUnitTest {
         assertThat(offer.seller().isOfficialStore()).isTrue();
         assertThat(offer.stock().inStock()).isTrue();
         assertThat(offer.stock().availableQuantity()).isNull();
+    }
+
+    @Test
+    void vtexPublicConnectorDeveDescomprimirRespostaGzip() throws Exception {
+        IntegrationProperties.VtexStore samsungCfg = properties.getRetailers().getSamsung();
+        samsungCfg.setEnabled(true);
+        samsungCfg.setSandboxMode(false);
+        samsungCfg.setBaseUrl("https://shop.samsung.com/br");
+        samsungCfg.setDefaultCategory("CELULARES");
+        samsungCfg.setOfficialSellerName("Samsung Loja Oficial");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String jsonPayload = """
+                [
+                  {
+                    "productId": "777",
+                    "productName": "Smartphone Samsung Galaxy A55 5G",
+                    "link": "/galaxy-a55/p",
+                    "items": [
+                      {
+                        "itemId": "7771",
+                        "ean": "7892509149999",
+                        "images": [{ "imageUrl": "https://samsungbrshop.vteximg.com.br/a55.jpg" }],
+                        "sellers": [{ "sellerDefault": true, "commertialOffer": { "Price": 1799.00, "ListPrice": 2699.00, "AvailableQuantity": 15, "IsAvailable": true } }]
+                      }
+                    ]
+                  }
+                ]
+                """;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(baos)) {
+            gzip.write(jsonPayload.getBytes(StandardCharsets.UTF_8));
+        }
+
+        server.expect(requestTo(startsWith("https://shop.samsung.com/br/api/catalog_system/pub/products/search")))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Accept-Encoding", "identity"))
+                .andRespond(withSuccess(baos.toByteArray(), MediaType.APPLICATION_JSON));
+
+        VtexPublicRetailerConnector connector = new VtexPublicRetailerConnector(
+                RetailerId.SAMSUNG, samsungCfg, properties, resilience, normalizer, deduplicator,
+                fixedClock, builder.build(), objectMapper);
+
+        List<UnifiedOffer> offers = connector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.SAMSUNG), true, 1, 5));
+
+        server.verify();
+        assertThat(offers).hasSize(1);
+        assertThat(offers.get(0).externalId()).isEqualTo("777");
+        assertThat(offers.get(0).pricing().currentPrice()).isEqualByComparingTo("1799.00");
     }
 }
 
