@@ -61,6 +61,7 @@ public class ProdutoService {
                 if (blank(req.linkDownload()) || blank(req.tipoLicenca())) {
                     throw new RegraDeNegocioException("linkDownload e tipoLicenca são obrigatórios para produto digital");
                 }
+                validarLinkDownload(req.linkDownload());
                 yield new ProdutoDigital(sku, req.nome(), req.preco(), ativo,
                         req.linkDownload(), req.tipoLicenca());
             }
@@ -128,6 +129,7 @@ public class ProdutoService {
             if (blank(req.linkDownload()) || blank(req.tipoLicenca())) {
                 throw new RegraDeNegocioException("linkDownload e tipoLicenca são obrigatórios para produto digital");
             }
+            validarLinkDownload(req.linkDownload());
             d.setLinkDownload(req.linkDownload());
             d.setTipoLicenca(req.tipoLicenca());
         }
@@ -152,6 +154,14 @@ public class ProdutoService {
     private void validarPreco(BigDecimal preco) {
         if (preco == null || preco.compareTo(BigDecimal.ZERO) <= 0) {
             throw new RegraDeNegocioException("O preço deve ser maior que zero");
+        }
+    }
+
+    private void validarLinkDownload(String linkDownload) {
+        String trimmed = linkDownload == null ? "" : linkDownload.trim();
+        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
+            throw new RegraDeNegocioException("linkDownload deve usar protocolo http:// ou https://");
         }
     }
 

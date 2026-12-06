@@ -100,9 +100,10 @@ const fmt = n => n.toLocaleString('pt-BR', {maximumFractionDigits: 1});
 /**
  * Risco a partir dos critérios auditáveis do próprio back-end (regra documentada no README):
  *  - APPROVED + desconto real verificado pelo histórico                          → BAIXO
+ *  - APPROVED + loja oficial verificada pelo varejo e aprovada pelo Achô (REAL)   → BAIXO
  *  - APPROVED sem histórico, vendedor não oficial e sinais fracos de confiança
  *    (nota de qualidade < 60, < 50 avaliações ou nota < 4,3)                     → ALTO
- *  - APPROVED sem histórico suficiente para verificar (demais casos)             → MODERADO
+ *  - APPROVED sem histórico suficiente para verificar (demais casos / sandbox)    → MODERADO
  *  - sem veredito do filtro na resposta                                          → INDETERMINADO
  * REJECTED/EXPIRED não chegam aqui (são bloqueadas antes).
  */
@@ -114,6 +115,8 @@ function deriveRisk(status, x) {
   const score = x.qualityScore !== undefined ? ` (nota de qualidade ${Math.round(x.qualityScore)}/100)` : '';
   if (status === 'APPROVED' && x.discountVerified)
     return {risk: 'BAIXO', reason: [`Aprovada pelo filtro antifraude${score}. Desconto real${x.realDiscount ? ` de ${fmt(x.realDiscount)}%` : ''} confirmado pelo histórico de preços.`, ...facts].join(' ')};
+  if (status === 'APPROVED' && x.officialStore && !x.sandbox)
+    return {risk: 'BAIXO', reason: [`Loja oficial verificada pelo varejo e aprovada pelo filtro antifraude do Achô${score}.`, ...facts].join(' ')};
   if (status === 'APPROVED') {
     const lowScore = x.qualityScore !== undefined && x.qualityScore < 60;
     const lowReviews = x.reviews !== undefined && x.reviews < 50;

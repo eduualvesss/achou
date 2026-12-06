@@ -104,6 +104,11 @@ class SecurityAndConcurrencyRegressionTest {
 
         mockMvc.perform(get("/produtos/REG-LIM-1/preco-final").param("quantidade", "10001"))
                 .andExpect(status().isBadRequest());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> produtoService.cadastrar(new ProdutoRequest(
+                "REG-JS-1", "Produto XSS Link", new BigDecimal("50.00"), true,
+                "DIGITAL", null, null, null, null, "javascript:alert(1)", "STD")))
+                .isInstanceOf(com.ecommerce.catalogo.exception.RegraDeNegocioException.class);
     }
 
     @Test

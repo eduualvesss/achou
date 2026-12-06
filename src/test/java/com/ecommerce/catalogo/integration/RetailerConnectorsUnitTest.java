@@ -532,5 +532,146 @@ class RetailerConnectorsUnitTest {
         assertThat(offers.get(0).externalId()).isEqualTo("777");
         assertThat(offers.get(0).pricing().currentPrice()).isEqualByComparingTo("1799.00");
     }
+
+    @Test
+    void kabumHybridConnectorDeveUsarCatalogoPublicoSemChavesELomadeeQuandoConfigurada() {
+        IntegrationProperties.LomadeeStore kabumCfg = properties.getRetailers().getKabum();
+        kabumCfg.setEnabled(true);
+        kabumCfg.setSandboxMode(false);
+        properties.getLomadee().setApiKey("");
+        properties.getLomadee().setSourceId("");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String publicJson = """
+                {
+                  "data": [
+                    {
+                      "id": "907600",
+                      "attributes": {
+                        "title": "Fonte Gigabyte P650G PG5 650W 80 Plus Gold",
+                        "menu": "Hardware/Fontes",
+                        "price": 450.00,
+                        "old_price": 499.90,
+                        "price_with_discount": 359.90,
+                        "available": true,
+                        "is_marketplace": false,
+                        "stock": 393,
+                        "average_of_ratings": 0,
+                        "number_of_ratings": 0,
+                        "max_installment": "10x de R$ 45,00",
+                        "product_link": "fonte-gigabyte-p650g-650w",
+                        "photos": { "g": ["https://images.kabum.com.br/produtos/fotos/907600/fonte_g.jpg"] },
+                        "offer": {
+                          "price": 399.90,
+                          "price_with_discount": 349.90,
+                          "quantity_available": 50,
+                          "ends_at": 4000000000
+                        }
+                      }
+                    }
+                  ]
+                }
+                """;
+        server.expect(requestTo(startsWith("https://servicespub.prod.api.aws.grupokabum.com.br/catalog/v2/products")))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(publicJson, MediaType.APPLICATION_JSON));
+
+        KabumHybridConnector connector = new KabumHybridConnector(
+                kabumCfg, properties, resilience, normalizer, deduplicator, fixedClock, builder.build(), objectMapper);
+
+        assertThat(connector.hasRealCredentials()).isTrue();
+        List<UnifiedOffer> publicOffers = connector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.KABUM), true, 1, 10));
+        server.verify();
+        assertThat(publicOffers).hasSize(1);
+        UnifiedOffer o = publicOffers.get(0);
+        assertThat(o.retailer()).isEqualTo(RetailerId.KABUM);
+        assertThat(o.connectorSource()).isEqualTo("KABUM_PUBLIC_CATALOG");
+        assertThat(o.seller().isOfficialStore()).isTrue();
+        assertThat(o.rating()).isNull();
+        assertThat(o.pricing().currentPrice()).isEqualByComparingTo("349.90");
+        assertThat(o.pricing().originalPrice()).isEqualByComparingTo("499.90");
+        assertThat(o.urlAffiliate()).contains("utm_source=acho");
+
+        // Com chaves Lomadee preenchidas, prioriza Lomadee v3
+        properties.getLomadee().setApiKey("lom-key");
+        properties.getLomadee().setSourceId("lom-src");
+        RestClient.Builder lomBuilder = RestClient.builder();
+        MockRestServiceServer lomServer = MockRestServiceServer.bindTo(lomBuilder).build();
+        lomServer.expect(requestTo(startsWith("https://api.lomadee.com.br/affiliate/products")))
+                .andExpect(header("x-api-key", "lom-key"))
+                .andRespond(withSuccess("{\"data\":[]}", MediaType.APPLICATION_JSON));
+        KabumHybridConnector lomConnector = new KabumHybridConnector(
+                kabumCfg, properties, resilience, normalizer, deduplicator, fixedClock, lomBuilder.build(), objectMapper);
+        lomConnector.search(new SearchCriteria("", null, null, null, Set.of(RetailerId.KABUM), true, 1, 5));
+        lomServer.verify();
+    }
+
+    @Test
+    void americanasHybridConnectorDeveDistinguirVendedorOficialVsTerceiroNoModoPublico() {
+        IntegrationProperties.LomadeeStore amCfg = properties.getRetailers().getAmericanas();
+        amCfg.setEnabled(true);
+        amCfg.setSandboxMode(false);
+        properties.getLomadee().setApiKey("");
+        properties.getLomadee().setSourceId("");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String vtexJson = """
+                [
+                  {
+                    "productId": "5001",
+                    "productName": "Cafeteira Expresso Oster PrimaLatte",
+                    "link": "https://www.americanas.com.br/cafeteira-oster/p",
+                    "items": [
+                      {
+                        "itemId": "50011",
+                        "images": [{ "imageUrl": "https://images-americanas.b2w.io/produtos/5001.jpg" }],
+                        "sellers": [{
+                          "sellerDefault": true,
+                          "sellerName": "AMERICANAS SA",
+                          "commertialOffer": { "Price": 699.00, "ListPrice": 999.00, "AvailableQuantity": 15, "IsAvailable": true }
+                        }]
+                      }
+                    ]
+                  },
+                  {
+                    "productId": "5002",
+                    "productName": "Teclado Gamer Mecanico RGB",
+                    "link": "https://www.americanas.com.br/teclado-rgb/p",
+                    "items": [
+                      {
+                        "itemId": "50022",
+                        "images": [{ "imageUrl": "https://images-americanas.b2w.io/produtos/5002.jpg" }],
+                        "sellers": [{
+                          "sellerDefault": true,
+                          "sellerName": "Loja Parceira Terceira",
+                          "commertialOffer": { "Price": 199.00, "ListPrice": 299.00, "AvailableQuantity": 8, "IsAvailable": true }
+                        }]
+                      }
+                    ]
+                  }
+                ]
+                """;
+        server.expect(requestTo(startsWith("https://www.americanas.com.br/api/catalog_system/pub/products/search")))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(vtexJson, MediaType.APPLICATION_JSON));
+
+        AmericanasHybridConnector connector = new AmericanasHybridConnector(
+                amCfg, properties, resilience, normalizer, deduplicator, fixedClock, builder.build(), objectMapper);
+
+        List<UnifiedOffer> offers = connector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.AMERICANAS), true, 1, 10));
+
+        server.verify();
+        assertThat(offers).hasSize(2);
+        assertThat(offers.get(0).seller().isOfficialStore()).isTrue();
+        assertThat(offers.get(0).seller().name()).isEqualTo("AMERICANAS SA");
+        assertThat(offers.get(1).seller().isOfficialStore()).isFalse();
+        assertThat(offers.get(1).seller().name()).isEqualTo("Loja Parceira Terceira");
+    }
 }
 

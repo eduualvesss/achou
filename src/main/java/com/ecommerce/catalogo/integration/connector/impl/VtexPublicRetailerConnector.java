@@ -205,9 +205,14 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
                 : null;
         Integer visibleStock = (rawQty != null && rawQty > 0 && rawQty < STOCK_SENTINEL_THRESHOLD) ? rawQty : null;
 
-        String sellerName = notBlank(storeConfig.getOfficialSellerName())
+        String payloadSellerName = selected.sellerName();
+        boolean hasConfiguredOfficial = notBlank(storeConfig.getOfficialSellerName());
+        String sellerName = hasConfiguredOfficial
                 ? storeConfig.getOfficialSellerName()
-                : retailerId.getDisplayName();
+                : (notBlank(payloadSellerName) ? payloadSellerName : retailerId.getDisplayName());
+        boolean isOfficialStore = hasConfiguredOfficial
+                || sellerName.toLowerCase(Locale.ROOT).contains(retailerId.getDisplayName().toLowerCase(Locale.ROOT));
+        String reputation = isOfficialStore ? "OFFICIAL_STORE" : "MARKETPLACE";
 
         Instant now = clock.instant();
         String skuCanonical = deduplicator.computeCanonicalSku(ean, title);
@@ -230,8 +235,8 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
                 null,
                 new UnifiedOffer.Category(null, canonicalCategory),
                 null,
-                new UnifiedOffer.Seller(retailerId.name(), sellerName, true, "OFFICIAL_STORE"),
-                new UnifiedOffer.Shipping(false, null, "OFFICIAL_STORE"),
+                new UnifiedOffer.Seller(retailerId.name(), sellerName, isOfficialStore, reputation),
+                new UnifiedOffer.Shipping(false, null, isOfficialStore ? "OFFICIAL_STORE" : "MARKETPLACE"),
                 new UnifiedOffer.Stock(true, visibleStock),
                 new UnifiedOffer.Timestamps(now, now.plusSeconds(6 * 3600)),
                 contentHash
@@ -270,7 +275,8 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
         if (discountPct.compareTo(MIN_DISCOUNT_PCT) < 0 || discountPct.compareTo(MAX_DISCOUNT_PCT) > 0) {
             return null;
         }
-        return new SelectedSku(item, offer, price, listPrice);
+        String sellerName = chosenSeller.path("sellerName").asText(null);
+        return new SelectedSku(item, offer, price, listPrice, sellerName);
     }
 
     private BigDecimal extractPixPrice(JsonNode installments, BigDecimal currentPrice) {
@@ -421,8 +427,18 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
     }
 
     private JsonNode executeVtexGet(URI uri) {
+        return fetchJsonHandlingGzip(restClient, uri, objectMapper, retailerId, "[]");
+    }
+
+    public static JsonNode fetchJsonHandlingGzip(
+            RestClient client,
+            URI uri,
+            ObjectMapper mapper,
+            RetailerId retailerId,
+            String emptyFallback
+    ) {
         try {
-            byte[] raw = restClient.get()
+            byte[] raw = client.get()
                     .uri(uri)
                     .accept(MediaType.APPLICATION_JSON)
                     .header("Accept-Encoding", "identity")
@@ -430,19 +446,19 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
                     .retrieve()
                     .body(byte[].class);
             if (raw == null || raw.length == 0) {
-                return objectMapper.readTree("[]");
+                return mapper.readTree(emptyFallback);
             }
             if (isGzip(raw)) {
                 try (InputStream gzip = new GZIPInputStream(new ByteArrayInputStream(raw))) {
-                    return objectMapper.readTree(gzip);
+                    return mapper.readTree(gzip);
                 }
             }
-            return objectMapper.readTree(raw);
+            return mapper.readTree(raw);
         } catch (org.springframework.web.client.RestClientException e) {
             throw e;
         } catch (Exception e) {
             throw new ConnectorExecutionException(
-                    retailerId, "Erro ao processar resposta VTEX (" + retailerId + "): " + e.getMessage(), false, e);
+                    retailerId, "Erro ao processar resposta publica (" + retailerId + "): " + e.getMessage(), false, e);
         }
     }
 
@@ -533,6 +549,6 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
                 .findFirst();
     }
 
-    private record SelectedSku(JsonNode item, JsonNode offer, BigDecimal price, BigDecimal listPrice) {
+    private record SelectedSku(JsonNode item, JsonNode offer, BigDecimal price, BigDecimal listPrice, String sellerName) {
     }
 }

@@ -35,8 +35,8 @@ public class LomadeeConnectorsConfig {
             IntegrationProperties props, ConnectorResilienceExecutor resilience,
             PriceAndCurrencyNormalizer normalizer, OfferDeduplicator deduplicator,
             Clock clock, RestClient.Builder builder, ObjectMapper mapper) {
-        return new LomadeeRetailerConnector(
-                RetailerId.KABUM, props.getRetailers().getKabum(),
+        return new KabumHybridConnector(
+                props.getRetailers().getKabum(),
                 props, resilience, normalizer, deduplicator, clock, builder.build(), mapper);
     }
 
@@ -55,8 +55,8 @@ public class LomadeeConnectorsConfig {
             IntegrationProperties props, ConnectorResilienceExecutor resilience,
             PriceAndCurrencyNormalizer normalizer, OfferDeduplicator deduplicator,
             Clock clock, RestClient.Builder builder, ObjectMapper mapper) {
-        return new LomadeeRetailerConnector(
-                RetailerId.AMERICANAS, props.getRetailers().getAmericanas(),
+        return new AmericanasHybridConnector(
+                props.getRetailers().getAmericanas(),
                 props, resilience, normalizer, deduplicator, clock, builder.build(), mapper);
     }
 

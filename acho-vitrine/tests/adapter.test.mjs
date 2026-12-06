@@ -58,13 +58,18 @@ test('API de Filtros: Page<OfertaFiltradaResponse> vira ofertas da vitrine', () 
   assert.equal(o.lowestPrice90d, 349.9);
 });
 
-test('risco vem dos critérios do filtro antifraude', () => {
-  const [verificada, semHistorico] = normalizeOffers(page).offers;
+test('risco vem dos critérios do filtro antifraude e promove loja oficial verificada a risco baixo', () => {
+  const [verificada, oficialSemHistorico] = normalizeOffers(page).offers;
   assert.equal(verificada.risk, 'BAIXO');
   assert.match(verificada.riskReason, /Aprovada pelo filtro antifraude \(nota de qualidade 92\/100\)/);
   assert.match(verificada.riskReason, /31,2%/);
-  assert.equal(semHistorico.risk, 'MODERADO');
-  assert.match(semHistorico.riskReason, /sem histórico suficiente/);
+  assert.equal(oficialSemHistorico.risk, 'BAIXO');
+  assert.match(oficialSemHistorico.riskReason, /Loja oficial verificada pelo varejo e aprovada pelo filtro antifraude do Achô/);
+
+  const sandboxOficial = normalizeOffers({
+    content: [{...filtrada, id: 'sbx-1', externalId: 'SBX-1', dataSourceMode: 'SANDBOX', realDiscountVerified: false, isOfficialStore: true}],
+  }).offers[0];
+  assert.equal(sandboxOficial.risk, 'MODERADO', 'ofertas SANDBOX nunca recebem risco BAIXO automático');
 });
 
 test('API de Busca: UnifiedOffer aninhado e dados SANDBOX sinalizados', () => {

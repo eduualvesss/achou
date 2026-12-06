@@ -382,6 +382,7 @@ function paintStatus(data){
     ? `Ao vivo · ${plural(offers.length,'oferta','ofertas')} · atualizando promoções em tempo real nas lojas…`
     : `Ao vivo · ${plural(offers.length,'oferta coletada','ofertas coletadas')}${storesInfo} · atualizado às ${hour}`;
   setStatus(state.collecting?'loading':(sandbox?'live sandbox':'live'),[liveTag,
+    data?.collectError&&'atualização em tempo real indisponível no momento (exibindo ofertas salvas)',
     sandbox&&`${sandbox} de homologação (sandbox), não reais`,
     data?.blocked&&`${plural(data.blocked,'reprovada','reprovadas')} pelo filtro antifraude não ${data.blocked===1?'exibida':'exibidas'}`,
     data?.rejected&&`${plural(data.rejected,'registro ignorado','registros ignorados')} por dados incompletos`,
