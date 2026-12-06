@@ -1,8 +1,11 @@
 package com.ecommerce.catalogo.integration.service;
 
+import com.ecommerce.catalogo.controller.dto.AmazonSiteStripeOfferRequest;
 import com.ecommerce.catalogo.exception.RecursoNaoEncontradoException;
+import com.ecommerce.catalogo.exception.RegraDeNegocioException;
 import com.ecommerce.catalogo.integration.connector.ConnectorRegistry;
 import com.ecommerce.catalogo.integration.connector.RetailerConnector;
+import com.ecommerce.catalogo.integration.connector.impl.AmazonConnector;
 import com.ecommerce.catalogo.integration.exception.ConnectorConfigurationException;
 import com.ecommerce.catalogo.integration.filter.FilterDispatchOutcome;
 import com.ecommerce.catalogo.integration.filter.FilterServiceClient;
@@ -111,6 +114,46 @@ public class OfferSearchOrchestratorService {
         return connector.getOffer(externalId)
                 .orElseThrow(() -> new RecursoNaoEncontradoException(
                         "Oferta " + externalId + " não encontrada na loja " + retailerId));
+    }
+
+    public Map<String, Object> buildAmazonSiteStripeLinks(String termo) {
+        AmazonConnector amazon = requireAmazonConnector();
+        String safeTermo = termo == null ? "" : termo.trim();
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("retailer", RetailerId.AMAZON.name());
+        resp.put("partnerTag", amazon.getEffectivePartnerTag());
+        resp.put("termo", safeTermo);
+        resp.put("searchUrl", amazon.buildSiteStripeSearchUrl(safeTermo));
+        resp.put("dealsUrl", amazon.buildSiteStripeDealsUrl());
+        resp.put("bestSellersUrl", amazon.buildSiteStripeBestSellersUrl());
+        resp.put("shareEnabled", true);
+        return resp;
+    }
+
+    public Map<String, Object> submitAmazonSiteStripeOffer(AmazonSiteStripeOfferRequest req) {
+        AmazonConnector amazon = requireAmazonConnector();
+        String correlationId = UUID.randomUUID().toString();
+        UnifiedOffer offer = amazon.buildSiteStripeOffer(req);
+        boolean dispatch = req.sendToFilter() == null || req.sendToFilter();
+        FilterDispatchOutcome outcome = dispatch
+                ? filterServiceClient.dispatchBatch(List.of(offer), correlationId)
+                : new FilterDispatchOutcome("SKIPPED_BY_REQUEST", null, 0, null, null, null, null);
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("correlationId", correlationId);
+        resp.put("partnerTag", amazon.getEffectivePartnerTag());
+        resp.put("shareEnabled", true);
+        resp.put("offer", offer);
+        resp.put("filterDispatch", outcome);
+        return resp;
+    }
+
+    private AmazonConnector requireAmazonConnector() {
+        RetailerConnector connector = connectorRegistry.getRequired(RetailerId.AMAZON);
+        if (connector instanceof AmazonConnector amz) {
+            return amz;
+        }
+        throw new RegraDeNegocioException("Conector Amazon não disponível");
     }
 
     private ConnectorTaskResult executeSingleConnector(RetailerConnector connector, SearchCriteria criteria) {

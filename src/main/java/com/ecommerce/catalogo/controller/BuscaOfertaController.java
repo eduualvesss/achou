@@ -1,15 +1,17 @@
 package com.ecommerce.catalogo.controller;
 
+import com.ecommerce.catalogo.controller.dto.AmazonSiteStripeOfferRequest;
 import com.ecommerce.catalogo.exception.RegraDeNegocioException;
 import com.ecommerce.catalogo.integration.exception.ConnectorConfigurationException;
 import com.ecommerce.catalogo.integration.model.*;
 import com.ecommerce.catalogo.integration.service.OfferSearchOrchestratorService;
-import org.springframework.http.HttpStatus;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -57,6 +59,20 @@ public class BuscaOfertaController {
         SearchCriteria criteria = buildCriteria(
                 termo, categoria, descontoMin, precoMax, lojas, deduplicarEntreLojas, pagina, limite);
         return orchestrator.searchAcrossRetailers(criteria, true);
+    }
+
+    @GetMapping("/amazon/sitestripe-busca")
+    public Map<String, Object> buscarSiteStripeAmazon(
+            @RequestParam(defaultValue = "") String termo
+    ) {
+        return orchestrator.buildAmazonSiteStripeLinks(termo);
+    }
+
+    @PostMapping("/amazon/sitestripe")
+    public ResponseEntity<Map<String, Object>> cadastrarOfertaSiteStripeAmazon(
+            @Valid @RequestBody AmazonSiteStripeOfferRequest request
+    ) {
+        return ResponseEntity.ok(orchestrator.submitAmazonSiteStripeOffer(request));
     }
 
     @GetMapping("/{loja}/{idExterno}")

@@ -1,5 +1,7 @@
 package com.ecommerce.catalogo.integration.connector.impl;
 
+import com.ecommerce.catalogo.controller.dto.AmazonSiteStripeOfferRequest;
+import com.ecommerce.catalogo.exception.RegraDeNegocioException;
 import com.ecommerce.catalogo.integration.config.IntegrationProperties;
 import com.ecommerce.catalogo.integration.connector.AbstractRetailerConnector;
 import com.ecommerce.catalogo.integration.exception.ConnectorExecutionException;
@@ -7,6 +9,7 @@ import com.ecommerce.catalogo.integration.model.*;
 import com.ecommerce.catalogo.integration.resilience.ConnectorResilienceExecutor;
 import com.ecommerce.catalogo.integration.service.OfferDeduplicator;
 import com.ecommerce.catalogo.integration.service.PriceAndCurrencyNormalizer;
+import com.ecommerce.catalogo.integration.util.CryptoSigningUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.MediaType;
@@ -17,11 +20,14 @@ import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Conector Oficial Amazon Brasil — Amazon Creators API (OAuth 2.0 Bearer Token,
@@ -30,6 +36,11 @@ import java.util.*;
  */
 @Component
 public class AmazonConnector extends AbstractRetailerConnector {
+
+    public static final String DEFAULT_PARTNER_TAG = "achoupromo0f-20";
+    private static final Pattern ASIN_IN_PATH = Pattern.compile("(?i)(?:/dp/|/gp/product/|/gp/aw/d/|/product/)([A-Z0-9]{10})");
+    private static final Pattern RAW_ASIN = Pattern.compile("^[A-Za-z0-9]{10}$");
+    private static final Set<String> ALLOWED_AMAZON_HOSTS = Set.of("amazon.com.br", "www.amazon.com.br", "amzn.to", "a.co");
 
     private static final List<String> RESOURCES = List.of(
             "ItemInfo.Title",
@@ -197,16 +208,153 @@ public class AmazonConnector extends AbstractRetailerConnector {
         );
     }
 
+    public String getEffectivePartnerTag() {
+        String configured = properties.getRetailers().getAmazon().getPartnerTag();
+        return notBlank(configured) ? configured.trim() : DEFAULT_PARTNER_TAG;
+    }
+
+    public Optional<String> extractAsin(String urlOrAsin) {
+        if (!notBlank(urlOrAsin)) {
+            return Optional.empty();
+        }
+        String trimmed = urlOrAsin.trim();
+        if (RAW_ASIN.matcher(trimmed).matches() && trimmed.chars().anyMatch(Character::isDigit)) {
+            return Optional.of(trimmed.toUpperCase(Locale.ROOT));
+        }
+        Matcher m = ASIN_IN_PATH.matcher(trimmed);
+        if (m.find()) {
+            return Optional.of(m.group(1).toUpperCase(Locale.ROOT));
+        }
+        return Optional.empty();
+    }
+
+    public String buildSiteStripeSearchUrl(String keyword) {
+        String encodedTag = URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
+        if (!notBlank(keyword)) {
+            return "https://www.amazon.com.br/gp/goldbox?tag=" + encodedTag;
+        }
+        String trimmed = keyword.trim();
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            return buildAffiliateUrl(validateAmazonDomainUrl(trimmed), null);
+        }
+        Optional<String> asin = extractAsin(trimmed);
+        if (asin.isPresent()) {
+            return "https://www.amazon.com.br/dp/" + asin.get() + "?tag=" + encodedTag;
+        }
+        return "https://www.amazon.com.br/s?k="
+                + URLEncoder.encode(trimmed, StandardCharsets.UTF_8)
+                + "&tag=" + encodedTag;
+    }
+
+    public String buildSiteStripeDealsUrl() {
+        return "https://www.amazon.com.br/gp/goldbox?tag="
+                + URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
+    }
+
+    public String buildSiteStripeBestSellersUrl() {
+        return "https://www.amazon.com.br/gp/bestsellers?tag="
+                + URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
+    }
+
+    public UnifiedOffer buildSiteStripeOffer(AmazonSiteStripeOfferRequest req) {
+        if (req == null) {
+            throw new RegraDeNegocioException("Payload Amazon SiteStripe obrigatório");
+        }
+        String input = req.productUrlOrAsin().trim();
+        Optional<String> extractedAsin = extractAsin(input);
+
+        String canonicalUrl;
+        if (extractedAsin.isPresent() && RAW_ASIN.matcher(input).matches()) {
+            canonicalUrl = "https://www.amazon.com.br/dp/" + extractedAsin.get();
+        } else {
+            String safeInputUrl = validateAmazonDomainUrl(input);
+            canonicalUrl = extractedAsin.map(a -> "https://www.amazon.com.br/dp/" + a).orElse(safeInputUrl);
+        }
+
+        String urlAffiliate;
+        if (notBlank(req.affiliateUrl())) {
+            urlAffiliate = buildAffiliateUrl(validateAmazonDomainUrl(req.affiliateUrl()), null);
+        } else {
+            urlAffiliate = buildAffiliateUrl(canonicalUrl, null);
+        }
+
+        String externalId = extractedAsin.orElseGet(() ->
+                "AMZ-" + CryptoSigningUtils.sha256HexLower(canonicalUrl).substring(0, 10).toUpperCase(Locale.ROOT));
+
+        String cleanImageUrl = sanitizeExternalUrl(req.imageUrl());
+        UnifiedOffer.Pricing pricing = normalizer.buildPricing(
+                req.currentPrice(), req.originalPrice(), "BRL", null, null, false);
+
+        boolean official = req.officialStore() == null || req.officialStore();
+        boolean freeShipping = req.freeShipping() == null || req.freeShipping();
+        String categoryName = notBlank(req.category()) ? req.category().trim() : "AMAZON_BR";
+
+        UnifiedOffer.Rating rating = (req.rating() != null || req.reviewsCount() != null)
+                ? new UnifiedOffer.Rating(req.rating(), req.reviewsCount(), null)
+                : null;
+
+        Instant now = clock.instant();
+        String cleanTitle = req.title().trim();
+        String skuCanonical = deduplicator.computeCanonicalSku(null, cleanTitle);
+        String contentHash = normalizer.computeContentHash(RetailerId.AMAZON, externalId, pricing.currentPrice(), null, true);
+
+        return new UnifiedOffer(
+                UUID.randomUUID().toString(),
+                RetailerId.AMAZON,
+                "AMAZON_SITESTRIPE",
+                DataSourceMode.REAL,
+                externalId,
+                null,
+                skuCanonical,
+                cleanTitle,
+                canonicalUrl,
+                urlAffiliate,
+                cleanImageUrl,
+                pricing,
+                null,
+                new UnifiedOffer.Category(null, categoryName),
+                rating,
+                new UnifiedOffer.Seller("AMAZON_BR", "Amazon.com.br", official, "PRIME"),
+                new UnifiedOffer.Shipping(
+                        freeShipping,
+                        freeShipping ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : null,
+                        "FBA_PRIME"
+                ),
+                new UnifiedOffer.Stock(true, null),
+                new UnifiedOffer.Timestamps(now, now.plusSeconds(24 * 3600L)),
+                contentHash
+        );
+    }
+
+    private String validateAmazonDomainUrl(String rawUrl) {
+        String clean = sanitizeExternalUrl(rawUrl);
+        if (clean == null) {
+            throw new RegraDeNegocioException("URL da Amazon é obrigatória");
+        }
+        String host = URI.create(clean).getHost();
+        String normalizedHost = host == null ? "" : host.toLowerCase(Locale.ROOT);
+        if (!ALLOWED_AMAZON_HOSTS.contains(normalizedHost)) {
+            throw new RegraDeNegocioException("Somente URLs oficiais da Amazon (amazon.com.br ou amzn.to) são aceitas");
+        }
+        return clean;
+    }
+
     @Override
     public String buildAffiliateUrl(String originalUrl, String campaignSubId) {
         String clean = sanitizeExternalUrl(originalUrl);
         if (clean == null) {
-            throw new com.ecommerce.catalogo.exception.RegraDeNegocioException("originalUrl é obrigatória para gerar link de afiliado");
+            throw new RegraDeNegocioException("originalUrl é obrigatória para gerar link de afiliado");
         }
-        String tag = properties.getRetailers().getAmazon().getPartnerTag();
-        String effectiveTag = notBlank(tag) ? tag : "associado-pendente-20";
+        String host = URI.create(clean).getHost();
+        if (host != null && ("amzn.to".equalsIgnoreCase(host) || "a.co".equalsIgnoreCase(host))) {
+            return clean;
+        }
+        String encodedTag = URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
+        if (clean.matches(".*[?&]tag=[^&#]*.*")) {
+            return clean.replaceFirst("([?&])tag=[^&#]*", "$1tag=" + encodedTag);
+        }
         String sep = clean.contains("?") ? "&" : "?";
-        return clean + sep + "tag=" + URLEncoder.encode(effectiveTag, StandardCharsets.UTF_8);
+        return clean + sep + "tag=" + encodedTag;
     }
 
     private JsonNode postCreatorsApi(String path, Map<String, Object> payload) {

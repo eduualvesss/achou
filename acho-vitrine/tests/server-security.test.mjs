@@ -61,6 +61,21 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     assert.equal(asset.status, 200);
     assert.equal(asset.headers.get('cache-control'), 'public, max-age=3600');
 
+    const ogImg = await fetch(`http://127.0.0.1:${vitrinePort}/images/og-share.png`);
+    assert.equal(ogImg.status, 200);
+    assert.equal(ogImg.headers.get('content-type'), 'image/png');
+
+    const healthRes = await fetch(`http://127.0.0.1:${vitrinePort}/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.amazon?.partnerTag, 'achoupromo0f-20');
+    assert.equal(healthJson.amazon?.shareEnabled, true);
+
+    const offersRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/offers`);
+    assert.equal(offersRes.status, 200);
+    const offersJson = await offersRes.json();
+    assert.equal(offersJson.amazon?.partnerTag, 'achoupromo0f-20');
+
     // 1a coleta -> 200 + encaminha X-Internal-Api-Key da api-busca
     const c1 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect`, {method: 'POST'});
     assert.equal(c1.status, 200);

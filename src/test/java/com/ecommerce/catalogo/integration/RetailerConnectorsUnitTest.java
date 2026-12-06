@@ -1,5 +1,7 @@
 package com.ecommerce.catalogo.integration;
 
+import com.ecommerce.catalogo.controller.dto.AmazonSiteStripeOfferRequest;
+import com.ecommerce.catalogo.exception.RegraDeNegocioException;
 import com.ecommerce.catalogo.integration.config.IntegrationProperties;
 import com.ecommerce.catalogo.integration.connector.RetailerConnector;
 import com.ecommerce.catalogo.integration.connector.impl.*;
@@ -672,6 +674,72 @@ class RetailerConnectorsUnitTest {
         assertThat(offers.get(0).seller().name()).isEqualTo("AMERICANAS SA");
         assertThat(offers.get(1).seller().isOfficialStore()).isFalse();
         assertThat(offers.get(1).seller().name()).isEqualTo("Loja Parceira Terceira");
+    }
+
+    @Test
+    void amazonConnectorDeveExtrairAsinGerarBuscaSiteStripeEMontarOfertaCompartilhavelComTagAchou() {
+        IntegrationProperties.Amazon cfg = properties.getRetailers().getAmazon();
+        cfg.setPartnerTag("achoupromo0f-20");
+
+        AmazonConnector connector = new AmazonConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper);
+
+        assertThat(connector.getEffectivePartnerTag()).isEqualTo("achoupromo0f-20");
+        assertThat(connector.extractAsin("B09V3KXJPB")).contains("B09V3KXJPB");
+        assertThat(connector.extractAsin("https://www.amazon.com.br/dp/B0CS5XYZ99/ref=sr_1_1?tag=outra-20"))
+                .contains("B0CS5XYZ99");
+
+        assertThat(connector.buildSiteStripeSearchUrl("fone bluetooth"))
+                .isEqualTo("https://www.amazon.com.br/s?k=fone+bluetooth&tag=achoupromo0f-20");
+        assertThat(connector.buildSiteStripeSearchUrl(""))
+                .isEqualTo("https://www.amazon.com.br/gp/goldbox?tag=achoupromo0f-20");
+        assertThat(connector.buildSiteStripeSearchUrl("B09V3KXJPB"))
+                .isEqualTo("https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20");
+        assertThat(connector.buildSiteStripeSearchUrl("https://www.amazon.com.br/dp/B0CS5XYZ99?tag=antiga-20"))
+                .isEqualTo("https://www.amazon.com.br/dp/B0CS5XYZ99?tag=achoupromo0f-20");
+        assertThat(connector.buildSiteStripeSearchUrl("https://amzn.to/4abcdef"))
+                .isEqualTo("https://amzn.to/4abcdef");
+
+        AmazonSiteStripeOfferRequest req = new AmazonSiteStripeOfferRequest(
+                "https://www.amazon.com.br/dp/B09V3KXJPB?ref=dl",
+                null,
+                "Apple AirPods Pro (2ª geração) USB-C",
+                new BigDecimal("1599.00"),
+                new BigDecimal("2199.00"),
+                "https://m.media-amazon.com/images/I/airpods.jpg",
+                "AUDIO",
+                true,
+                true,
+                new BigDecimal("4.9"),
+                450,
+                true
+        );
+
+        UnifiedOffer offer = connector.buildSiteStripeOffer(req);
+        assertThat(offer.retailer()).isEqualTo(RetailerId.AMAZON);
+        assertThat(offer.connectorSource()).isEqualTo("AMAZON_SITESTRIPE");
+        assertThat(offer.dataSourceMode()).isEqualTo(DataSourceMode.REAL);
+        assertThat(offer.externalId()).isEqualTo("B09V3KXJPB");
+        assertThat(offer.urlAffiliate()).isEqualTo("https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20");
+        assertThat(offer.seller().isOfficialStore()).isTrue();
+        assertThat(offer.pricing().discountPercentage()).isEqualByComparingTo("27.29");
+
+        AmazonSiteStripeOfferRequest invalidHost = new AmazonSiteStripeOfferRequest(
+                "https://evil.example.com/dp/B09V3KXJPB",
+                null,
+                "Teste",
+                new BigDecimal("100.00"),
+                null,
+                null,
+                null,
+                true,
+                true,
+                null,
+                null,
+                true
+        );
+        assertThatThrownBy(() -> connector.buildSiteStripeOffer(invalidHost))
+                .isInstanceOf(RegraDeNegocioException.class);
     }
 }
 

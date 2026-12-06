@@ -15,7 +15,22 @@ const {
 } = resolveUpstreamConfig(process.env); // X-Internal-Api-Key das APIs internas (fica só no servidor)
 const cacheMs = Math.max(0, Number(process.env.CACHE_MS ?? 20000)); // protege os conectores do polling dos navegadores
 const routes = {'/': 'index.html', '/app.js': 'app.js', '/domain.js': 'domain.js', '/style.css': 'style.css'};
-const types = {html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp'};
+const types = {html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', png: 'image/png'};
+const DEFAULT_AMAZON_TAG = 'achoupromo0f-20';
+
+function resolveAmazonConfig(env = process.env) {
+  const rawTag = (env.AMAZON_ASSOCIATE_TAG || env.RETAILER_AMAZON_PARTNER_TAG || DEFAULT_AMAZON_TAG).trim();
+  const partnerTag = /^[a-zA-Z0-9_-]{3,40}$/.test(rawTag) ? rawTag : DEFAULT_AMAZON_TAG;
+  return {
+    enabled: true,
+    shareEnabled: true,
+    partnerTag,
+    searchBaseUrl: 'https://www.amazon.com.br/s',
+    dealsUrl: `https://www.amazon.com.br/gp/goldbox?tag=${encodeURIComponent(partnerTag)}`,
+    bestSellersUrl: `https://www.amazon.com.br/gp/bestsellers?tag=${encodeURIComponent(partnerTag)}`,
+  };
+}
+const amazonConfig = resolveAmazonConfig(process.env);
 const csp = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'";
 
 const RETRY_STATUSES = new Set([502, 503, 504]);
@@ -67,7 +82,7 @@ async function fetchUpstream() {
     if (!result) throw Error('contrato: nenhuma lista de ofertas na resposta');
     if (result.rejected) console.warn(`Achô: ${result.rejected} registro(s) ignorado(s) por dados incompletos ou inválidos.`);
     if (!result.offers.length && result.rejected) throw Error('contrato: nenhum registro válido');
-    return {status: 200, body: {mode: 'live', fetchedAt, ...result}};
+    return {status: 200, body: {mode: 'live', fetchedAt, amazon: amazonConfig, ...result}};
   } catch (error) {
     console.error('Achô: falha ao consultar API_URL —', error.message);
     return {status: 502, body: {error: 'API indisponível ou contrato incompatível'}};
@@ -76,7 +91,7 @@ async function fetchUpstream() {
 
 let cache = null, inflight = null;
 async function offers() {
-  if (!base) return {status: 200, body: {mode: 'demo', fetchedAt: new Date().toISOString(), rejected: 0, blocked: 0, offers: demoSnapshot()}};
+  if (!base) return {status: 200, body: {mode: 'demo', fetchedAt: new Date().toISOString(), rejected: 0, blocked: 0, amazon: amazonConfig, offers: demoSnapshot()}};
   if (cache && Date.now() - cache.at < cacheMs) return cache.value;
   inflight ??= fetchUpstream().then(value => {
     inflight = null;
@@ -218,14 +233,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
     if (path === '/health') {
       res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
-      return res.end(JSON.stringify({status: 'UP', mode: base ? 'live' : 'demo', searchConnected: Boolean(searchCollectUrl)}));
+      return res.end(JSON.stringify({status: 'UP', mode: base ? 'live' : 'demo', searchConnected: Boolean(searchCollectUrl), amazon: amazonConfig}));
     }
     if (path === '/api/offers') {
       const {status, body} = await offers();
       res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
       return res.end(JSON.stringify(body));
     }
-    const file = routes[path] || (/^\/images\/[a-z0-9-]+\.(webp|svg)$/.test(path) ? path.slice(1) : null);
+    const file = routes[path] || (/^\/images\/[a-z0-9-]+\.(webp|svg|png)$/.test(path) ? path.slice(1) : null);
     if (!file) { res.writeHead(404); return res.end('Não encontrado'); }
     const body = await readFile(new URL('./public/' + file, import.meta.url));
     res.setHeader('Content-Type', types[file.split('.').pop()]);

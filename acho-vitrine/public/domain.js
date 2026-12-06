@@ -1,3 +1,5 @@
+export const DEFAULT_AMAZON_TAG='achoupromo0f-20';
+export const shareableStores=['Amazon','Samsung','Motorola','Acer','Electrolux','Polishop','Oster','Philco','KaBuM!','Americanas','Mercado Livre','Shopee','AliExpress','Magalu','Casas Bahia','Netshoes'];
 export const shops=['Amazon','Shopee','Mercado Livre','Magalu'];
 export const categories=['Eletrônicos','Informática','Casa','Games','Moda','Beleza'];
 export const risks=['BAIXO','MODERADO','ALTO','INDETERMINADO'];
@@ -49,6 +51,71 @@ export function pitch(o){
   if(o.sold>=100)perks.push({icon:'bag',text:`+${compact(o.sold)} vendidos`});
   const priceNote=o.pixPrice>0&&o.pixPrice<o.price?`ou ${money(o.pixPrice)} no Pix`:(o.installment||'');
   return {headline,tagline:hooks[plain(o.category)]||'Achado selecionado pra você',savings:save>0?`Economize ${money(save)}`:'',kicker,perks,priceNote,caution:cautions[o.risk]||''};
+}
+
+export function isShareableStore(store){const s=String(store||'').trim().toLowerCase();return shareableStores.some(v=>v.toLowerCase()===s)}
+
+function sanitizeAmazonTag(tag=DEFAULT_AMAZON_TAG){
+  const t=String(tag||'').trim();
+  return /^[a-zA-Z0-9_-]{3,40}$/.test(t)?t:DEFAULT_AMAZON_TAG;
+}
+
+export function extractAmazonAsin(input){
+  const raw=String(input||'').trim();
+  if(!raw)return null;
+  if(/^[A-Za-z0-9]{10}$/.test(raw)&&/\d/.test(raw))return raw.toUpperCase();
+  const m=raw.match(/(?:\/dp\/|\/gp\/product\/|\/gp\/aw\/d\/|\/product\/)([A-Za-z0-9]{10})/i);
+  return m?m[1].toUpperCase():null;
+}
+
+export function buildAmazonSiteStripeUrl(input='',tag=DEFAULT_AMAZON_TAG){
+  const safeTag=sanitizeAmazonTag(tag);
+  const raw=String(input||'').trim();
+  if(!raw)return `https://www.amazon.com.br/gp/goldbox?tag=${encodeURIComponent(safeTag)}`;
+  if(/^https?:\/\//i.test(raw)){
+    const safe=safeLink(raw);
+    if(safe){
+      const u=new URL(safe);
+      const host=u.hostname.toLowerCase();
+      if(host==='amzn.to'||host==='a.co')return u.href;
+      if(host==='amazon.com.br'||host==='www.amazon.com.br'){
+        u.searchParams.set('tag',safeTag);
+        return u.href;
+      }
+    }
+  }
+  const asin=extractAmazonAsin(raw);
+  if(asin)return `https://www.amazon.com.br/dp/${asin}?tag=${encodeURIComponent(safeTag)}`;
+  return `https://www.amazon.com.br/s?k=${encodeURIComponent(raw)}&tag=${encodeURIComponent(safeTag)}`;
+}
+
+export function amazonSiteStripeShortcuts(tag=DEFAULT_AMAZON_TAG){
+  const t=sanitizeAmazonTag(tag);
+  return [
+    {label:'Ofertas do Dia',url:`https://www.amazon.com.br/gp/goldbox?tag=${encodeURIComponent(t)}`},
+    {label:'Mais Vendidos',url:`https://www.amazon.com.br/gp/bestsellers?tag=${encodeURIComponent(t)}`},
+    {label:'Celulares',url:buildAmazonSiteStripeUrl('smartphone',t)},
+    {label:'Informática',url:buildAmazonSiteStripeUrl('notebook ssd monitor',t)},
+    {label:'Casa & Cozinha',url:buildAmazonSiteStripeUrl('air fryer cafeteira',t)},
+    {label:'Games',url:buildAmazonSiteStripeUrl('playstation nintendo xbox',t)},
+  ];
+}
+
+export function buildOfferShareData(offer,origin='https://acho-ofertas.vercel.app'){
+  const cleanOrigin=String(origin||'https://acho-ofertas.vercel.app').replace(/\/+$/,'');
+  const url=`${cleanOrigin}/?oferta=${encodeURIComponent(offer.id)}`;
+  const d=discount(offer);
+  const offLabel=d>0?` (−${d}%)`:'';
+  const text=`Achô! ${offer.title} na ${offer.store} por ${money(offer.price)}${offLabel}`;
+  return {title:`${offer.title} · Achô`,text,url,whatsappUrl:`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`};
+}
+
+export function buildAmazonSearchShareData(query='',tag=DEFAULT_AMAZON_TAG){
+  const url=buildAmazonSiteStripeUrl(query,tag);
+  const q=String(query||'').trim();
+  const title=q?`Busca Amazon: ${q} · Achô`:'Ofertas do Dia na Amazon · Achô';
+  const text=q?`Achô na Amazon: confira ofertas de "${q}" com nosso link oficial`:'Achô na Amazon: confira as Ofertas do Dia na Amazon Brasil';
+  return {title,text,url,whatsappUrl:`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`};
 }
 
 export function timeLeft(expiresAt,now=Date.now()){

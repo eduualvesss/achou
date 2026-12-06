@@ -272,6 +272,40 @@ class OfferQualityFilterEngineTest {
         }
     }
 
+    @Test
+    void deveAprovarOfertaAmazonSiteStripeEAmznToComLojaOficialParaCompartilhamento() {
+        LojaParceira amazonStore = new LojaParceira();
+        amazonStore.setIdLoja("AMAZON");
+        amazonStore.setAtiva(true);
+        amazonStore.setConfiancaBase(new BigDecimal("92.00"));
+
+        for (String affiliateUrl : List.of(
+                "https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20",
+                "https://amzn.to/4abcdef"
+        )) {
+            UnifiedOfferDto amazonOffer = buildOffer(
+                    RetailerId.AMAZON,
+                    DataSourceMode.REAL,
+                    new BigDecimal("1599.00"),
+                    new BigDecimal("2199.00"),
+                    new BigDecimal("27.28"),
+                    false,
+                    BigDecimal.ZERO,
+                    null,
+                    new BigDecimal("4.9"),
+                    true,
+                    10,
+                    true,
+                    affiliateUrl
+            );
+            OfferQualityFilterEngine.EvaluationOutcome outcome = engine.evaluate(
+                    amazonOffer, amazonStore, PriceStatisticsCalculator.PriceHistoryStats.empty(), now
+            );
+            assertThat(outcome.approved()).as("Oferta Amazon deve ser aprovada: %s", affiliateUrl).isTrue();
+            assertThat(outcome.qualityScore()).isGreaterThan(new BigDecimal("60.00"));
+        }
+    }
+
     private UnifiedOfferDto buildOffer(
             RetailerId retailer,
             DataSourceMode mode,
