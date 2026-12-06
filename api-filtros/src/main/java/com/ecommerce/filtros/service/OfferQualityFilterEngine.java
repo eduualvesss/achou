@@ -9,7 +9,9 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -264,11 +266,67 @@ public class OfferQualityFilterEngine {
             URI uri = URI.create(rawUrl.trim());
             String scheme = uri.getScheme();
             String host = uri.getHost();
-            return scheme != null && ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
-                    && host != null && !host.isBlank() && !"169.254.169.254".equals(host);
+            if (scheme == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))) {
+                return false;
+            }
+            if (uri.getRawUserInfo() != null) {
+                return false;
+            }
+            return !isBlockedSsrfHost(host);
         } catch (IllegalArgumentException ex) {
             return false;
         }
+    }
+
+    private static boolean isBlockedSsrfHost(String rawHost) {
+        if (rawHost == null || rawHost.isBlank()) {
+            return true;
+        }
+        String host = rawHost.trim().toLowerCase(Locale.ROOT);
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        while (host.endsWith(".")) {
+            host = host.substring(0, host.length() - 1);
+        }
+        if (host.isBlank()
+                || "localhost".equals(host)
+                || "metadata".equals(host)
+                || "metadata.google.internal".equals(host)
+                || host.endsWith(".localhost")
+                || host.endsWith(".local")
+                || host.endsWith(".internal")
+                || host.endsWith(".localdomain")) {
+            return true;
+        }
+        boolean ipLiteral = host.indexOf(':') >= 0
+                || host.matches("^\\d{1,3}(\\.\\d{1,3}){3}$")
+                || host.matches("^(0x[0-9a-f]+|\\d+)$");
+        if (ipLiteral) {
+            try {
+                InetAddress addr = InetAddress.getByName(host);
+                if (addr.isAnyLocalAddress()
+                        || addr.isLoopbackAddress()
+                        || addr.isLinkLocalAddress()
+                        || addr.isSiteLocalAddress()
+                        || addr.isMulticastAddress()) {
+                    return true;
+                }
+                byte[] bytes = addr.getAddress();
+                if (bytes.length == 4) {
+                    int b0 = bytes[0] & 0xFF;
+                    int b1 = bytes[1] & 0xFF;
+                    if ((b0 == 100 && b1 >= 64 && b1 <= 127) || b0 == 0) {
+                        return true;
+                    }
+                } else if (bytes.length == 16 && (bytes[0] & 0xFE) == 0xFC) {
+                    return true;
+                }
+            } catch (UnknownHostException ex) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public record EvaluationOutcome(

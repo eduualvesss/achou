@@ -17,6 +17,7 @@ test('resolveUpstreamConfig prioriza API_URL, SEARCH_API_URL e API_KEY explicito
   assert.equal(cfg.upstreamUrl, 'https://custom.internal/offers');
   assert.equal(cfg.searchCollectUrl, 'https://custom.internal/collect');
   assert.equal(cfg.apiKey, 'chave-explicit');
+  assert.equal(cfg.searchApiKey, 'chave-shared');
   assert.equal(cfg.timeoutMs, 12000);
   assert.equal(cfg.collectTimeoutMs, 28000);
   assert.equal(cfg.collectCooldownMs, 15000);

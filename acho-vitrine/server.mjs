@@ -8,10 +8,11 @@ const {
   upstreamUrl: base,
   searchCollectUrl,
   apiKey,
+  searchApiKey,
   timeoutMs,
   collectTimeoutMs,
   collectCooldownMs,
-} = resolveUpstreamConfig(process.env); // X-Internal-Api-Key da API de Filtros (fica só no servidor)
+} = resolveUpstreamConfig(process.env); // X-Internal-Api-Key das APIs internas (fica só no servidor)
 const cacheMs = Math.max(0, Number(process.env.CACHE_MS ?? 20000)); // protege os conectores do polling dos navegadores
 const routes = {'/': 'index.html', '/app.js': 'app.js', '/domain.js': 'domain.js', '/style.css': 'style.css'};
 const types = {html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp'};
@@ -118,9 +119,11 @@ async function runCollect({termo = '', force = false} = {}) {
     try {
       const target = new URL(searchCollectUrl);
       if (termo) target.searchParams.set('termo', termo);
+      const headers = {Accept: 'application/json'};
+      if (searchApiKey) headers['X-Internal-Api-Key'] = searchApiKey;
       const res = await fetchWithRetry(
         target.href,
-        () => ({method: 'POST', headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(collectTimeoutMs)}),
+        () => ({method: 'POST', headers, signal: AbortSignal.timeout(collectTimeoutMs)}),
         2,
       );
       if (!res.ok) throw Error('search HTTP ' + res.status);
@@ -145,18 +148,47 @@ async function runCollect({termo = '', force = false} = {}) {
   return collectInflight;
 }
 
+const COLLECT_RATE_WINDOW_MS = 60_000;
+const COLLECT_RATE_MAX = Math.max(1, Number(process.env.COLLECT_RATE_MAX ?? 15));
+const collectRateBuckets = new Map();
+
+function getClientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    return xff.split(',')[0].trim().slice(0, 64);
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function checkCollectRateLimit(req) {
+  const now = Date.now();
+  if (collectRateBuckets.size > 2000) collectRateBuckets.clear();
+  const ip = getClientIp(req);
+  const cutoff = now - COLLECT_RATE_WINDOW_MS;
+  const recent = (collectRateBuckets.get(ip) || []).filter(ts => ts > cutoff);
+  if (recent.length >= COLLECT_RATE_MAX) {
+    collectRateBuckets.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  collectRateBuckets.set(ip, recent);
+  return true;
+}
+
+class PayloadTooLargeError extends Error {}
+
 async function readJsonParams(req) {
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > 4096) break;
+    if (total > 4096) throw new PayloadTooLargeError();
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
   try {
     const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   } catch {
     return {};
   }
@@ -164,12 +196,18 @@ async function readJsonParams(req) {
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Content-Security-Policy', csp);
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
   try {
     if (req.method === 'POST' && path === '/api/collect') {
+      if (!checkCollectRateLimit(req)) {
+        res.writeHead(429, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '60'});
+        return res.end(JSON.stringify({error: 'Muitas solicitações de atualização em sequência. Tente novamente em instantes.'}));
+      }
       const bodyParams = await readJsonParams(req);
       const termo = String(url.searchParams.get('termo') || bodyParams.termo || '').trim().slice(0, 80);
       const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true' || bodyParams.force === true;
@@ -191,11 +229,20 @@ const server = http.createServer(async (req, res) => {
     if (!file) { res.writeHead(404); return res.end('Não encontrado'); }
     const body = await readFile(new URL('./public/' + file, import.meta.url));
     res.setHeader('Content-Type', types[file.split('.').pop()]);
+    res.setHeader('Cache-Control', file === 'index.html' ? 'no-cache' : 'public, max-age=3600');
     res.end(body);
   } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      res.writeHead(413, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+      return res.end(JSON.stringify({error: 'Corpo da requisição excede o limite permitido'}));
+    }
     res.writeHead(error.code === 'ENOENT' ? 404 : 500);
     res.end(error.code === 'ENOENT' ? 'Não encontrado' : 'Erro interno');
   }
 });
+
+server.requestTimeout = 15000;
+server.headersTimeout = 10000;
+server.keepAliveTimeout = 5000;
 
 server.listen(Number(process.env.PORT || 3000), () => console.log('Achô: http://localhost:' + (process.env.PORT || 3000) + (base ? ' (API: ' + base + ')' : ' (modo demonstração)')));

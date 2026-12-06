@@ -27,8 +27,11 @@ public class CatalogoController {
     }
 
     @GetMapping
-    public List<CatalogoResponse> listar() {
-        return service.listar();
+    public List<CatalogoResponse> listar(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "200") int size
+    ) {
+        return service.listar(page, size);
     }
 
     @PutMapping("/{id}")

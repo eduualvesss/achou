@@ -45,54 +45,6 @@
       "destination": { "service": "api-filtros" }
     },
     {
-      "source": "/api/v1/filter/(.*)",
-      "destination": { "service": "api-filtros" }
-    },
-    {
-      "source": "/ofertas/(.*)",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/ofertas",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/lojas/(.*)",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/lojas",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/produtos/(.*)",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/produtos",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/estoque/(.*)",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/promocoes/(.*)",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/promocoes",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/catalogos/(.*)",
-      "destination": { "service": "api-busca" }
-    },
-    {
-      "source": "/catalogos",
-      "destination": { "service": "api-busca" }
-    },
-    {
       "source": "/actuator/health",
       "destination": { "service": "api-busca" }
     },

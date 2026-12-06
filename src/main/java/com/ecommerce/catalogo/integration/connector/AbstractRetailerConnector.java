@@ -9,7 +9,9 @@ import com.ecommerce.catalogo.integration.service.OfferDeduplicator;
 import com.ecommerce.catalogo.integration.service.PriceAndCurrencyNormalizer;
 
 import java.math.BigDecimal;
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.time.Clock;
 import java.util.List;
 import java.util.Locale;
@@ -175,7 +177,7 @@ public abstract class AbstractRetailerConnector implements RetailerConnector {
         return prefix + "_" + retailerId.name().toLowerCase(Locale.ROOT) + "_" + cat;
     }
 
-    /** Proteção contra SSRF / URLs inseguras: exige esquema https (ou http apenas em testes locais controlados). */
+    /** Proteção estrita contra SSRF: exige http/https sem credenciais e bloqueia localhost, metadata e IPs privados/internos. */
     protected String sanitizeExternalUrl(String rawUrl) {
         if (rawUrl == null || rawUrl.isBlank()) {
             return null;
@@ -190,11 +192,70 @@ public abstract class AbstractRetailerConnector implements RetailerConnector {
         if (scheme == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))) {
             throw new RegraDeNegocioException("URL externa com esquema inválido: " + rawUrl);
         }
+        if (uri.getRawUserInfo() != null) {
+            throw new RegraDeNegocioException("URL externa com credenciais não é permitida");
+        }
         String host = uri.getHost();
-        if (host == null || "169.254.169.254".equals(host) || "metadata.google.internal".equalsIgnoreCase(host)) {
+        if (isBlockedSsrfHost(host)) {
             throw new RegraDeNegocioException("Host externo bloqueado por política SSRF: " + rawUrl);
         }
         return uri.toString();
+    }
+
+    public static boolean isBlockedSsrfHost(String rawHost) {
+        if (rawHost == null || rawHost.isBlank()) {
+            return true;
+        }
+        String host = rawHost.trim().toLowerCase(Locale.ROOT);
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        while (host.endsWith(".")) {
+            host = host.substring(0, host.length() - 1);
+        }
+        if (host.isBlank()
+                || "localhost".equals(host)
+                || "metadata".equals(host)
+                || "metadata.google.internal".equals(host)
+                || host.endsWith(".localhost")
+                || host.endsWith(".local")
+                || host.endsWith(".internal")
+                || host.endsWith(".localdomain")) {
+            return true;
+        }
+        if (isIpLiteral(host)) {
+            try {
+                InetAddress addr = InetAddress.getByName(host);
+                if (addr.isAnyLocalAddress()
+                        || addr.isLoopbackAddress()
+                        || addr.isLinkLocalAddress()
+                        || addr.isSiteLocalAddress()
+                        || addr.isMulticastAddress()) {
+                    return true;
+                }
+                byte[] bytes = addr.getAddress();
+                if (bytes.length == 4) {
+                    int b0 = bytes[0] & 0xFF;
+                    int b1 = bytes[1] & 0xFF;
+                    // Bloqueia CGNAT 100.64.0.0/10 e rede zero 0.0.0.0/8
+                    if ((b0 == 100 && b1 >= 64 && b1 <= 127) || b0 == 0) {
+                        return true;
+                    }
+                } else if (bytes.length == 16 && (bytes[0] & 0xFE) == 0xFC) {
+                    // Bloqueia IPv6 Unique Local Address (fc00::/7)
+                    return true;
+                }
+            } catch (UnknownHostException ex) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isIpLiteral(String host) {
+        return host.indexOf(':') >= 0
+                || host.matches("^\\d{1,3}(\\.\\d{1,3}){3}$")
+                || host.matches("^(0x[0-9a-f]+|\\d+)$");
     }
 
     protected static boolean notBlank(String s) {

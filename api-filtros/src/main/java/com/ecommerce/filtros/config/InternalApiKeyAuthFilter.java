@@ -54,10 +54,19 @@ public class InternalApiKeyAuthFilter extends OncePerRequestFilter {
         try {
             if (requiresInternalAuth(request.getRequestURI())) {
                 String expectedKey = properties.getSecurity().getInternalApiKey();
-                if (expectedKey != null && !expectedKey.isBlank()) {
+                if (expectedKey == null || expectedKey.isBlank()) {
+                    if (properties.getSecurity().isRequireKey()) {
+                        writeError(request, response, HttpStatus.SERVICE_UNAVAILABLE,
+                                "Servico indisponivel",
+                                "Chave de autenticacao interna nao configurada");
+                        return;
+                    }
+                } else {
                     String providedKey = request.getHeader(HEADER_API_KEY);
                     if (providedKey == null || !constantTimeEquals(expectedKey, providedKey)) {
-                        writeUnauthorized(request, response);
+                        writeError(request, response, HttpStatus.UNAUTHORIZED,
+                                "Nao autorizado",
+                                "Header X-Internal-Api-Key ausente ou invalido");
                         return;
                     }
                 }
@@ -79,15 +88,21 @@ public class InternalApiKeyAuthFilter extends OncePerRequestFilter {
         );
     }
 
-    private void writeUnauthorized(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    private void writeError(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            HttpStatus status,
+            String erro,
+            String mensagem
+    ) throws IOException {
         ErroResposta body = new ErroResposta(
                 clock.instant(),
-                HttpStatus.UNAUTHORIZED.value(),
-                "Nao autorizado",
-                "Header X-Internal-Api-Key ausente ou invalido",
+                status.value(),
+                erro,
+                mensagem,
                 request.getRequestURI()
         );
-        response.setStatus(HttpStatus.UNAUTHORIZED.value());
+        response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         objectMapper.writeValue(response.getWriter(), body);
