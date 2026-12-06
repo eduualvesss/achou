@@ -36,16 +36,16 @@
     "reviewsCount": 3600
   },
   {
-    "productUrlOrAsin": "B0CP31L73X",
-    "title": "Kindle 16 GB (Modelo 2024) | Tela antirreflexo e luz frontal ajustável — Preto",
-    "currentPrice": 679.00,
-    "originalPrice": 829.00,
-    "imageUrl": "https://m.media-amazon.com/images/I/51t4ugaTx7L._AC_SL1000_.jpg",
+    "productUrlOrAsin": "B09SWTG9GF",
+    "title": "Kindle 11ª Geração 16 GB | Tela antirreflexo 300 ppi — Cor Preta",
+    "currentPrice": 549.00,
+    "originalPrice": 699.00,
+    "imageUrl": "https://m.media-amazon.com/images/I/81ZvbEt1aAL._AC_SL1500_.jpg",
     "category": "ELETRONICOS",
     "freeShipping": true,
     "officialStore": true,
     "rating": 4.9,
-    "reviewsCount": 5400
+    "reviewsCount": 6300
   },
   {
     "productUrlOrAsin": "B0CFPL6CFY",
@@ -84,30 +84,6 @@
     "reviewsCount": 2900
   },
   {
-    "productUrlOrAsin": "B0C4CCMNQT",
-    "title": "JBL Tune 520BT | Fone de Ouvido Sem Fio Bluetooth até 57h — Azul",
-    "currentPrice": 218.21,
-    "originalPrice": 299.90,
-    "imageUrl": "https://m.media-amazon.com/images/I/61XbpbXJKjL._AC_SL1500_.jpg",
-    "category": "AUDIO",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.8,
-    "reviewsCount": 11200
-  },
-  {
-    "productUrlOrAsin": "B0BBWH1R8H",
-    "title": "SSD Kingston NV2 1TB NVMe M.2 2280 PCIe 4.0 Leitura até 3500MB/s",
-    "currentPrice": 499.90,
-    "originalPrice": 649.90,
-    "imageUrl": "https://m.media-amazon.com/images/I/71NfMZKkpQL._AC_SL1500_.jpg",
-    "category": "INFORMATICA",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.9,
-    "reviewsCount": 8900
-  },
-  {
     "productUrlOrAsin": "B0DBR3DZWG",
     "title": "SSD Kingston NV3 1TB M.2 2280 NVMe Gen4 — SNV3S/1000G",
     "currentPrice": 799.00,
@@ -120,27 +96,51 @@
     "reviewsCount": 1450
   },
   {
-    "productUrlOrAsin": "B0D9HBVNMX",
-    "title": "Console Portátil Retrô Anbernic RG35XX H 64GB Tela IPS 3,5\" — Roxo",
-    "currentPrice": 499.90,
-    "originalPrice": 637.68,
-    "imageUrl": "https://m.media-amazon.com/images/I/71mb2vcdyPL._AC_SL1500_.jpg",
+    "productUrlOrAsin": "B0FCQ2CR99",
+    "title": "Console Portátil Retroid Pocket 4 Pro 16 Bits — Cinza",
+    "currentPrice": 2999.00,
+    "originalPrice": 3799.90,
+    "imageUrl": "https://m.media-amazon.com/images/I/51mH4KtkiyL._AC_SL1200_.jpg",
     "category": "GAMES",
     "freeShipping": true,
     "officialStore": true,
     "rating": 4.7,
-    "reviewsCount": 620
+    "reviewsCount": 320
   },
   {
-    "productUrlOrAsin": "B0DV9GC9SR",
-    "title": "Placa de Vídeo MSI GeForce RTX 5070 Ti 16GB GDDR7 VENTUS 3X OC",
-    "currentPrice": 8499.00,
-    "originalPrice": 10099.00,
-    "imageUrl": "https://m.media-amazon.com/images/I/71z4wLCzcIL._AC_SL1500_.jpg",
+    "productUrlOrAsin": "B0DTT4H4QJ",
+    "title": "Placa de Vídeo ASRock Radeon RX 9070 XT Taichi OC 16GB GDDR6",
+    "currentPrice": 7390.00,
+    "originalPrice": 8890.90,
+    "imageUrl": "https://m.media-amazon.com/images/I/613MWdeckuL._AC_SL1200_.jpg",
     "category": "INFORMATICA",
     "freeShipping": true,
     "officialStore": true,
+    "rating": 4.9,
+    "reviewsCount": 180
+  },
+  {
+    "productUrlOrAsin": "B09C66FYCR",
+    "title": "ROG Xbox Ally 7\" 120Hz Ryzen Z2A 16GB 512GB SSD — Branco",
+    "currentPrice": 4199.00,
+    "originalPrice": 4999.90,
+    "imageUrl": "https://m.media-amazon.com/images/I/519ly9AVtcL._AC_SL1000_.jpg",
+    "category": "GAMES",
+    "freeShipping": true,
+    "officialStore": true,
     "rating": 4.8,
-    "reviewsCount": 210
+    "reviewsCount": 140
+  },
+  {
+    "productUrlOrAsin": "B09CD6VNGC",
+    "title": "Asus ROG Ally X Z2 Extreme 24GB 1TB SSD Tela 7\" 120Hz — Preto",
+    "currentPrice": 4199.00,
+    "originalPrice": 4999.90,
+    "imageUrl": "https://m.media-amazon.com/images/I/61O8Q5AHyfL._AC_SL1500_.jpg",
+    "category": "GAMES",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.9,
+    "reviewsCount": 110
   }
 ]
