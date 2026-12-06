@@ -21,8 +21,7 @@ DECLARE
         'promocao',
         'desconto_percentual',
         'desconto_quantidade',
-        'cupom_promocional',
-        'flyway_schema_history_filtros'
+        'cupom_promocional'
     ];
 BEGIN
     FOREACH tbl IN ARRAY app_tables LOOP
