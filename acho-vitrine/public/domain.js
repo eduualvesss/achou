@@ -68,32 +68,69 @@ export function extractAmazonAsin(input){
   return m?m[1].toUpperCase():null;
 }
 
+export function isAmazonMobileShortLink(input){
+  const raw=String(input||'').trim();
+  if(!/^https?:\/\//i.test(raw))return false;
+  const safe=safeLink(raw);
+  if(!safe)return false;
+  try{const host=new URL(safe).hostname.toLowerCase();return host==='a.co'}catch{return false}
+}
+
+export function classifyAmazonInput(input=''){
+  const raw=String(input||'').trim();
+  if(!raw)return {kind:'empty',asin:null};
+  if(isAmazonMobileShortLink(raw))return {kind:'shortlink',asin:null};
+  const asin=extractAmazonAsin(raw);
+  if(asin)return {kind:'product',asin};
+  if(/^https?:\/\//i.test(raw)){
+    const safe=safeLink(raw);
+    if(safe){
+      const host=new URL(safe).hostname.toLowerCase();
+      if(host==='amzn.to')return {kind:'shortlink',asin:null};
+      if(host==='amazon.com.br'||host==='www.amazon.com.br')return {kind:'amazon_url',asin:null};
+    }
+    return {kind:'external_url',asin:null};
+  }
+  return {kind:'search',asin:null};
+}
+
+function siteStripeQuery(tag=DEFAULT_AMAZON_TAG){
+  return `tag=${encodeURIComponent(sanitizeAmazonTag(tag))}&linkCode=ll1&language=pt_BR`;
+}
+
 export function buildAmazonSiteStripeUrl(input='',tag=DEFAULT_AMAZON_TAG){
   const safeTag=sanitizeAmazonTag(tag);
+  const qs=siteStripeQuery(safeTag);
   const raw=String(input||'').trim();
-  if(!raw)return `https://www.amazon.com.br/gp/goldbox?tag=${encodeURIComponent(safeTag)}`;
+  if(!raw)return `https://www.amazon.com.br/gp/goldbox?${qs}`;
   if(/^https?:\/\//i.test(raw)){
     const safe=safeLink(raw);
     if(safe){
       const u=new URL(safe);
       const host=u.hostname.toLowerCase();
-      if(host==='amzn.to'||host==='a.co')return u.href;
+      if(host==='amzn.to')return u.href;
       if(host==='amazon.com.br'||host==='www.amazon.com.br'){
+        const asin=extractAmazonAsin(u.pathname);
+        if(asin)return `https://www.amazon.com.br/dp/${asin}?${qs}`;
         u.searchParams.set('tag',safeTag);
+        u.searchParams.set('linkCode','ll1');
+        u.searchParams.set('language','pt_BR');
         return u.href;
       }
+      if(host==='a.co')return u.href;
     }
   }
   const asin=extractAmazonAsin(raw);
-  if(asin)return `https://www.amazon.com.br/dp/${asin}?tag=${encodeURIComponent(safeTag)}`;
-  return `https://www.amazon.com.br/s?k=${encodeURIComponent(raw)}&tag=${encodeURIComponent(safeTag)}`;
+  if(asin)return `https://www.amazon.com.br/dp/${asin}?${qs}`;
+  return `https://www.amazon.com.br/s?k=${encodeURIComponent(raw)}&${qs}`;
 }
 
 export function amazonSiteStripeShortcuts(tag=DEFAULT_AMAZON_TAG){
   const t=sanitizeAmazonTag(tag);
+  const qs=siteStripeQuery(t);
   return [
-    {label:'Ofertas do Dia',url:`https://www.amazon.com.br/gp/goldbox?tag=${encodeURIComponent(t)}`},
-    {label:'Mais Vendidos',url:`https://www.amazon.com.br/gp/bestsellers?tag=${encodeURIComponent(t)}`},
+    {label:'Ofertas do Dia',url:`https://www.amazon.com.br/gp/goldbox?${qs}`},
+    {label:'Mais Vendidos',url:`https://www.amazon.com.br/gp/bestsellers?${qs}`},
     {label:'Celulares',url:buildAmazonSiteStripeUrl('smartphone',t)},
     {label:'Informática',url:buildAmazonSiteStripeUrl('notebook ssd monitor',t)},
     {label:'Casa & Cozinha',url:buildAmazonSiteStripeUrl('air fryer cafeteira',t)},
@@ -101,20 +138,29 @@ export function amazonSiteStripeShortcuts(tag=DEFAULT_AMAZON_TAG){
   ];
 }
 
-export function buildOfferShareData(offer,origin='https://acho-ofertas.vercel.app'){
+export function buildOfferShareData(offer,origin='https://acho-ofertas.vercel.app',amazonTag=DEFAULT_AMAZON_TAG){
   const cleanOrigin=String(origin||'https://acho-ofertas.vercel.app').replace(/\/+$/,'');
   const url=`${cleanOrigin}/?oferta=${encodeURIComponent(offer.id)}`;
   const d=discount(offer);
   const offLabel=d>0?` (−${d}%)`:'';
   const text=`Achô! ${offer.title} na ${offer.store} por ${money(offer.price)}${offLabel}`;
-  return {title:`${offer.title} · Achô`,text,url,whatsappUrl:`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`};
+  const isAmz=String(offer.store||'').trim().toLowerCase()==='amazon'&&offer.url;
+  const directAffiliateUrl=isAmz?buildAmazonSiteStripeUrl(offer.url,amazonTag):safeLink(offer.url);
+  return {title:`${offer.title} · Achô`,text,url,directAffiliateUrl,whatsappUrl:`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`};
 }
 
 export function buildAmazonSearchShareData(query='',tag=DEFAULT_AMAZON_TAG){
   const url=buildAmazonSiteStripeUrl(query,tag);
   const q=String(query||'').trim();
   const title=q?`Busca Amazon: ${q} · Achô`:'Ofertas do Dia na Amazon · Achô';
-  const text=q?`Achô na Amazon: confira ofertas de "${q}" com nosso link oficial`:'Achô na Amazon: confira as Ofertas do Dia na Amazon Brasil';
+  const text=q?`Achô na Amazon: confira "${q}" com nosso link de associado`:'Achô na Amazon: confira as Ofertas do Dia na Amazon Brasil';
+  return {title,text,url,whatsappUrl:`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`};
+}
+
+export function buildAmazonSupportShareData(url,label=''){
+  const clean=String(label||'').trim();
+  const title='Link Amazon · Achô';
+  const text=clean?`Confira "${clean}" na Amazon Brasil pelo link do Achô`:'Compre na Amazon Brasil apoiando o Achô (mesmo preço pra você!)';
   return {title,text,url,whatsappUrl:`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`};
 }
 

@@ -116,4 +116,4 @@ if [ -n "${FILTER_DB_URL:-${DB_URL:-}}" ] && [ -z "${SPRING_PROFILES_ACTIVE:-}" 
   export SPRING_PROFILES_ACTIVE="prod"
 fi
 
-exec java -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom -Dfile.encoding=UTF-8 ${JAVA_OPTS:-} -jar /app/app.jar
+exec java -XX:MaxRAMPercentage=75.0 -XX:+TieredCompilation -XX:TieredStopAtLevel=1 -Djava.security.egd=file:/dev/./urandom -Dfile.encoding=UTF-8 ${JAVA_OPTS:-} -jar /app/extracted/app.jar

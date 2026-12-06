@@ -85,22 +85,35 @@
     <div class="amazon-strip-head">
       <div class="amazon-strip-title-wrap">
         <span class="amazon-badge">Amazon · SiteStripe</span>
-        <h2 id="amazonStripTitle">Buscar direto na Amazon Brasil</h2>
+        <h2 id="amazonStripTitle">SiteStripe do Achô · Busque ou cole um produto da Amazon</h2>
         <span class="amazon-share-pill">Compartilhamento ativo</span>
       </div>
-      <p class="amazon-disclaimer">Link oficial de Associado (<code id="amazonTagCode">achoupromo0f-20</code>): compras qualificadas ajudam a manter o Achô no ar.</p>
+      <p class="amazon-disclaimer">Vai comprar algo na Amazon? Busque aqui ou cole o link do produto (<code id="amazonTagCode">achoupromo0f-20</code>) para gerar seu link de apoio — você paga o mesmo preço e ajuda o Achô.</p>
     </div>
     <form id="amazonForm" class="amazon-form">
       <label class="amazon-input-wrap" for="amazonQuery">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="amazonQuery" type="search" placeholder="Busque um produto ou cole URL / ASIN da Amazon (ex.: Echo Dot, B0...)" aria-label="Buscar na Amazon Brasil com link SiteStripe" autocomplete="off" enterkeyhint="search">
+        <input id="amazonQuery" type="search" placeholder="Busque um produto ou cole o link da Amazon (ex.: amazon.com.br/dp/... ou a.co/d/...)" aria-label="Buscar ou converter link da Amazon Brasil pelo SiteStripe do Achô" autocomplete="off" enterkeyhint="search">
       </label>
       <div class="amazon-form-actions">
-        <button id="amazonGo" class="btn btn-plum" type="submit">Buscar na Amazon <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
+        <button id="amazonGo" class="btn btn-plum" type="submit">Abrir na Amazon <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
+        <button id="amazonConvert" class="btn btn-lime" type="button" title="Converter link ou produto Amazon para link SiteStripe de apoio"><span>Gerar link de apoio</span></button>
         <button id="amazonCopy" class="btn btn-outline" type="button" title="Copiar link de associado Amazon SiteStripe"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg><span>Copiar link</span></button>
-        <button id="amazonShare" class="btn btn-lime" type="button" title="Compartilhar link da busca Amazon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>Compartilhar</span></button>
+        <button id="amazonShare" class="btn btn-outline" type="button" title="Compartilhar link da busca Amazon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>Compartilhar</span></button>
       </div>
     </form>
+    <div id="amazonPreview" class="amazon-preview" hidden>
+      <div class="amazon-preview-info">
+        <span id="amazonPreviewStatus" class="amazon-preview-badge">Link SiteStripe pronto</span>
+        <p id="amazonPreviewNote" class="amazon-preview-note">Link direto com seu apoio ativado na Amazon Brasil.</p>
+        <code id="amazonPreviewUrl" class="amazon-preview-url"></code>
+      </div>
+      <div class="amazon-preview-actions">
+        <a id="amazonPreviewOpen" class="btn btn-lime" href="https://www.amazon.com.br/gp/goldbox?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+        <button id="amazonPreviewCopy" class="btn btn-outline" type="button">Copiar link</button>
+        <a id="amazonPreviewWa" class="btn btn-outline wa-wide" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+      </div>
+    </div>
     <div id="amazonShortcuts" class="amazon-shortcuts" aria-label="Atalhos Amazon SiteStripe"></div>
   </section>
 

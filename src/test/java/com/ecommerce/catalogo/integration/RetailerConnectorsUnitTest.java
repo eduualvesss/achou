@@ -690,13 +690,13 @@ class RetailerConnectorsUnitTest {
                 .contains("B0CS5XYZ99");
 
         assertThat(connector.buildSiteStripeSearchUrl("fone bluetooth"))
-                .isEqualTo("https://www.amazon.com.br/s?k=fone+bluetooth&tag=achoupromo0f-20");
+                .isEqualTo("https://www.amazon.com.br/s?k=fone+bluetooth&tag=achoupromo0f-20&linkCode=ll1&language=pt_BR");
         assertThat(connector.buildSiteStripeSearchUrl(""))
-                .isEqualTo("https://www.amazon.com.br/gp/goldbox?tag=achoupromo0f-20");
+                .isEqualTo("https://www.amazon.com.br/gp/goldbox?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR");
         assertThat(connector.buildSiteStripeSearchUrl("B09V3KXJPB"))
-                .isEqualTo("https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20");
-        assertThat(connector.buildSiteStripeSearchUrl("https://www.amazon.com.br/dp/B0CS5XYZ99?tag=antiga-20"))
-                .isEqualTo("https://www.amazon.com.br/dp/B0CS5XYZ99?tag=achoupromo0f-20");
+                .isEqualTo("https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR");
+        assertThat(connector.buildSiteStripeSearchUrl("https://www.amazon.com.br/dp/B0CS5XYZ99?tag=antiga-20&ref=sr_1_1"))
+                .isEqualTo("https://www.amazon.com.br/dp/B0CS5XYZ99?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR");
         assertThat(connector.buildSiteStripeSearchUrl("https://amzn.to/4abcdef"))
                 .isEqualTo("https://amzn.to/4abcdef");
 
@@ -720,7 +720,7 @@ class RetailerConnectorsUnitTest {
         assertThat(offer.connectorSource()).isEqualTo("AMAZON_SITESTRIPE");
         assertThat(offer.dataSourceMode()).isEqualTo(DataSourceMode.REAL);
         assertThat(offer.externalId()).isEqualTo("B09V3KXJPB");
-        assertThat(offer.urlAffiliate()).isEqualTo("https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20");
+        assertThat(offer.urlAffiliate()).isEqualTo("https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR");
         assertThat(offer.seller().isOfficialStore()).isTrue();
         assertThat(offer.pricing().discountPercentage()).isEqualByComparingTo("27.29");
 

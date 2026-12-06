@@ -1,4 +1,4 @@
-import {money,discount,filterOffers,safeLink,safeImage,risks,pitch,timeLeft,timeAgo,DEFAULT_AMAZON_TAG,isShareableStore,buildAmazonSiteStripeUrl,amazonSiteStripeShortcuts,buildOfferShareData,buildAmazonSearchShareData} from './domain.js';
+import {money,discount,filterOffers,safeLink,safeImage,risks,pitch,timeLeft,timeAgo,DEFAULT_AMAZON_TAG,isShareableStore,buildAmazonSiteStripeUrl,amazonSiteStripeShortcuts,buildOfferShareData,buildAmazonSearchShareData,buildAmazonSupportShareData,classifyAmazonInput,isAmazonMobileShortLink} from './domain.js';
 
 const $=id=>document.getElementById(id);
 const NS='http://www.w3.org/2000/svg';
@@ -7,7 +7,31 @@ const POLL_MS=60000;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 const calm=()=>motion.matches;
 
-const state={items:[],category:'',hot:false,savedOnly:false,limit:PAGE,mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,collection:null,pollCount:0,amazon:{enabled:true,shareEnabled:true,partnerTag:DEFAULT_AMAZON_TAG},amazonTouched:false,deepLinkHandled:false};
+const state={items:[],category:'',hot:false,savedOnly:false,limit:PAGE,mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,collection:null,pollCount:0,amazon:{enabled:true,shareEnabled:true,partnerTag:DEFAULT_AMAZON_TAG},amazonTouched:false,deepLinkHandled:false,resolvedShortLinks:new Map()};
+const OFFERS_CACHE_KEY='acho:offers_cache_v1';
+const OFFERS_CACHE_MAX_AGE_MS=1800_000;
+function readCachedOffers(){
+  try{
+    const raw=localStorage.getItem(OFFERS_CACHE_KEY);
+    if(!raw)return null;
+    const parsed=JSON.parse(raw);
+    if(!parsed||!Array.isArray(parsed.offers)||!parsed.offers.length)return null;
+    if(!Number.isFinite(parsed.cachedAt)||Date.now()-parsed.cachedAt>OFFERS_CACHE_MAX_AGE_MS)return null;
+    return parsed;
+  }catch{return null}
+}
+function saveCachedOffers(data){
+  if(!data||data.mode!=='live'||!Array.isArray(data.offers)||!data.offers.length)return;
+  try{
+    localStorage.setItem(OFFERS_CACHE_KEY,JSON.stringify({
+      cachedAt:Date.now(),
+      fetchedAt:data.fetchedAt,
+      mode:'live',
+      amazon:data.amazon,
+      offers:data.offers.slice(0,100),
+    }));
+  }catch{}
+}
 const cache=new Map();      // id -> {sig, el}: reaproveita cards para não piscar nem recarregar imagens
 const vtNames=new Map();    // id -> view-transition-name estável
 const SAVED_KEY='acho:saved';
@@ -65,7 +89,7 @@ function vtName(id){if(!vtNames.has(id))vtNames.set(id,'offer-'+(vtNames.size+1)
 function plural(n,one,many){return n+' '+(n===1?one:many)}
 
 /* ── Blocos visuais de uma oferta ────────────────────────────────────────── */
-function media(o,cls){
+function media(o,cls,priority=false){
   const box=el('div',cls+' '+tint(o.category));
   box.append(drawing(o));
   const src=safeImage(o.imageUrl);
@@ -73,7 +97,8 @@ function media(o,cls){
     box.classList.add('is-loading');
     // Fotos locais já vêm enquadradas (quadradas, fundo creme): preenchem a área.
     // Imagens externas (geralmente fundo branco) ficam inteiras e se fundem ao fundo do card.
-    const img=el('img',src.startsWith('/images/')?'cover':'');img.alt=o.title;img.loading='lazy';img.decoding='async';
+    const img=el('img',src.startsWith('/images/')?'cover':'');img.alt=o.title;img.loading=priority?'eager':'lazy';img.decoding='async';
+    if(priority)img.fetchPriority='high';
     img.addEventListener('load',()=>{box.classList.remove('is-loading');box.classList.add('has-img')},{once:true});
     img.addEventListener('error',()=>{img.remove();box.classList.remove('is-loading')},{once:true});
     img.src=src;box.append(img);
@@ -115,10 +140,10 @@ function heatMeter(o){
   return box;
 }
 
-function buildCard(o){
+function buildCard(o,index=99){
   const p=pitch(o);
   const card=el('article','offer');card.dataset.id=o.id;card.style.viewTransitionName=vtName(o.id);
-  const visual=media(o,'visual');
+  const visual=media(o,'visual',index<4);
   visual.append(badges(o),heartButton(o));
   if(o.heat>=80){const hot=el('span','hot');hot.append(icon('flame'),el('span','','Quente'));visual.append(hot)}
   const cd=countdown(o);if(cd)visual.append(cd);
@@ -144,10 +169,10 @@ function buildCard(o){
   card.addEventListener('click',e=>{if(!e.target.closest('button'))openDetail(o)});
   return card;
 }
-function cardFor(o){
+function cardFor(o,index=99){
   const sig=JSON.stringify(o)+(state.fresh.has(o.id)?'*':'');
   let c=cache.get(o.id);
-  if(!c||c.sig!==sig){c={sig,el:buildCard(o)};cache.set(o.id,c)}
+  if(!c||c.sig!==sig){c={sig,el:buildCard(o,index)};cache.set(o.id,c)}
   const heart=c.el.querySelector('.heart');if(heart)paintHeart(heart);
   return c.el;
 }
@@ -191,10 +216,13 @@ function openDetail(o){
   info.append(facts);
 
   const actions=el('div','detail-actions');
-  const link=safeLink(o.url);
-  if(state.mode==='live'&&link){const a=el('a','btn btn-lime btn-lg');a.href=link;a.target='_blank';a.rel='noopener noreferrer sponsored';a.append(el('span','','Ir para a '+o.store),icon('arrow'));actions.append(a)}
+  const rawLink=safeLink(o.url);
+  const outboundLink=(rawLink&&String(o.store||'').trim().toLowerCase()==='amazon')
+    ?buildAmazonSiteStripeUrl(rawLink,state.amazon?.partnerTag)
+    :rawLink;
+  if(state.mode==='live'&&outboundLink){const a=el('a','btn btn-lime btn-lg');a.href=outboundLink;a.target='_blank';a.rel='noopener noreferrer sponsored';a.append(el('span','','Ir para a '+o.store),icon('arrow'));actions.append(a)}
   else actions.append(el('p','unavailable',state.mode==='demo'?'Modo demonstração: link de compra indisponível.':'Link de compra indisponível para esta oferta.'));
-  const shareData=buildOfferShareData(o,location.origin);
+  const shareData=buildOfferShareData(o,location.origin,state.amazon?.partnerTag);
   const shareBtn=el('button','btn btn-outline share-wide');shareBtn.type='button';
   shareBtn.append(icon('share'),el('span','','Compartilhar'));
   shareBtn.addEventListener('click',()=>shareOffer(o));
@@ -335,7 +363,7 @@ function render({transition=false}={}){
 
   const grid=$('cards');
   const before=new Set([...grid.children].map(n=>n.dataset.id).filter(Boolean));
-  const nodes=visible.map(cardFor);
+  const nodes=visible.map((o,i)=>cardFor(o,i));
   const apply=()=>{grid.replaceChildren(...nodes);if(!list.length)grid.append(emptyState());grid.setAttribute('aria-busy','false');tick(true)};
   if(transition&&before.size&&!calm()&&document.startViewTransition){document.startViewTransition(apply);return}
   apply();
@@ -414,11 +442,21 @@ function setStatus(kind,text){const s=$('mode');s.className='status '+kind;s.rep
 
 /* ── Dados: carga inicial, coleta em tempo real e contagem regressiva ───── */
 async function fetchOffers(){
-  const res=await fetch('/api/offers',{headers:{Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(45000)});
-  if(!res.ok)throw Error('HTTP '+res.status);
-  const data=await res.json();
-  if(!Array.isArray(data.offers))throw Error('formato');
-  return data;
+  let lastErr;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const res=await fetch('/api/offers',{headers:{Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(12000)});
+      if(!res.ok)throw Error('HTTP '+res.status);
+      const data=await res.json();
+      if(!Array.isArray(data.offers))throw Error('formato');
+      saveCachedOffers(data);
+      return data;
+    }catch(err){
+      lastErr=err;
+      if(attempt<2)await new Promise(r=>setTimeout(r,attempt===0?600:1500));
+    }
+  }
+  throw lastErr||Error('falha ao carregar ofertas');
 }
 async function requestCollect({force=false,termo=''}={}){
   const q=new URLSearchParams();
@@ -520,31 +558,39 @@ async function triggerRealtimeCollection({force=false,termo='',manual=false}={})
 }
 async function load(){
   $('cards').setAttribute('aria-busy','true');
-  if(!state.loaded){
+  const cached=readCachedOffers();
+  if(cached){
+    apply(cached);
+    setStatus('live','Ao vivo · exibindo ofertas salvas enquanto atualiza em segundo plano…');
+  }else if(!state.loaded){
     $('cards').replaceChildren(...skeletons());
     $('categories').replaceChildren(...[90,120,120,120,120].map(w=>{const s=el('span','sk sk-chip');s.style.width=w+'px';return s}));
+    setStatus('loading','Carregando ofertas em tempo real…');
   }
-  setStatus('loading','APIs em ação · buscando promoções reais nas lojas em tempo real…');
-  const collectPromise=triggerRealtimeCollection();
-  let offersFailed=false;
+
+  let offersLoaded=false;
   try{
     const initial=await fetchOffers();
-    if(initial.offers.length||!state.collecting){
-      apply(initial);
-    }else{
-      setStatus('loading','APIs em ação · buscando promoções reais nas lojas em tempo real…');
-    }
+    offersLoaded=true;
+    apply(initial,{quiet:Boolean(cached)});
   }catch{
-    offersFailed=true;
+    offersLoaded=Boolean(cached);
   }
-  const collected=await collectPromise;
-  if(!state.loaded&&(offersFailed||!collected)){
-    setStatus('error','Não foi possível carregar as ofertas.');
-    $('cards').replaceChildren(errorState());$('cards').setAttribute('aria-busy','false');
-    $('categories').replaceChildren();
-    $('total').textContent='';
-    for(const id of ['statTotal','statMax','statStores'])$(id).textContent='—';
+
+  if(!offersLoaded&&!state.loaded){
+    setStatus('loading','Acordando coleta ao vivo nas lojas…');
+    const collected=await triggerRealtimeCollection({force:true});
+    if(!state.loaded&&!collected){
+      setStatus('error','Não foi possível carregar as ofertas.');
+      $('cards').replaceChildren(errorState());$('cards').setAttribute('aria-busy','false');
+      $('categories').replaceChildren();
+      $('total').textContent='';
+      for(const id of ['statTotal','statMax','statStores'])$(id).textContent='—';
+    }
+    return;
   }
+
+  setTimeout(()=>{if(!document.hidden&&!state.collecting)void triggerRealtimeCollection()},700);
 }
 async function poll(){
   if(document.hidden||!state.loaded||state.pending)return;
@@ -582,26 +628,158 @@ function tick(fromRender=false){
 
 /* ── Eventos ─────────────────────────────────────────────────────────────── */
 let searchTimer,rangeTimer;
+function hideAmazonPreview(){
+  const box=$('amazonPreview');
+  if(box)box.hidden=true;
+}
+function showAmazonPreview({badge,note,url,label=''}){
+  const box=$('amazonPreview');
+  if(!box||!url)return;
+  $('amazonPreviewStatus').textContent=badge;
+  $('amazonPreviewNote').textContent=note;
+  $('amazonPreviewUrl').textContent=url;
+  $('amazonPreviewOpen').href=url;
+  const share=buildAmazonSupportShareData(url,label);
+  $('amazonPreviewWa').href=share.whatsappUrl;
+  box.hidden=false;
+}
+async function resolveAmazonInput(rawInput,{silent=false}={}){
+  const input=String(rawInput||'').trim();
+  const tag=state.amazon?.partnerTag||DEFAULT_AMAZON_TAG;
+  const info=classifyAmazonInput(input);
+  if(info.kind==='external_url'){
+    if(!silent)toast('Cole um link oficial da Amazon Brasil (amazon.com.br ou a.co) ou digite o produto.','alert');
+    return null;
+  }
+  if(isAmazonMobileShortLink(input)){
+    if(state.resolvedShortLinks.has(input))return state.resolvedShortLinks.get(input);
+    const res=await fetch('/api/amazon/sitestripe-link',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',Accept:'application/json'},
+      body:JSON.stringify({input}),
+      signal:AbortSignal.timeout(7000),
+    });
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.ok||!data.url){
+      if(!silent)toast(data.error||'Não foi possível converter esse link a.co agora.','alert');
+      return null;
+    }
+    const resolved={ok:true,kind:data.kind||'product',asin:data.asin||null,resolvedFromShortLink:true,url:data.url,label:data.asin?`Produto ${data.asin}`:''};
+    state.resolvedShortLinks.set(input,resolved);
+    return resolved;
+  }
+  const url=buildAmazonSiteStripeUrl(input,tag);
+  return {ok:true,kind:info.kind,asin:info.asin,resolvedFromShortLink:false,url,label:info.kind==='search'?input:(info.asin?`Produto ${info.asin}`:'')};
+}
+let amazonPreviewTimer;
+function refreshAmazonPreviewFromInput({immediate=false}={}){
+  clearTimeout(amazonPreviewTimer);
+  const raw=$('amazonQuery')?.value?.trim()||'';
+  if(!raw){hideAmazonPreview();return}
+  const info=classifyAmazonInput(raw);
+  if(info.kind==='external_url'){hideAmazonPreview();return}
+  if(info.kind==='product'||info.kind==='amazon_url'){
+    const url=buildAmazonSiteStripeUrl(raw,state.amazon?.partnerTag);
+    showAmazonPreview({
+      badge:info.asin?`Produto ${info.asin} · SiteStripe pronto`:'Link Amazon · SiteStripe pronto',
+      note:'Link direto com seu apoio ao Achô ativado (tag '+((state.amazon?.partnerTag)||DEFAULT_AMAZON_TAG)+').',
+      url,
+      label:info.asin?`Produto ${info.asin}`:'',
+    });
+    return;
+  }
+  if(isAmazonMobileShortLink(raw)){
+    const run=async()=>{
+      const resolved=await resolveAmazonInput(raw,{silent:!immediate});
+      if($('amazonQuery')?.value?.trim()!==raw)return;
+      if(resolved?.url){
+        showAmazonPreview({
+          badge:resolved.asin?`Produto ${resolved.asin} convertido · SiteStripe`:'Link a.co convertido · SiteStripe',
+          note:'Link curto expandido e pronto para comprar ou compartilhar apoiando o Achô.',
+          url:resolved.url,
+          label:resolved.label,
+        });
+      }
+    };
+    if(immediate)void run();
+    else amazonPreviewTimer=setTimeout(run,200);
+    return;
+  }
+  if(immediate){
+    const url=buildAmazonSiteStripeUrl(raw,state.amazon?.partnerTag);
+    showAmazonPreview({badge:'Busca Amazon · SiteStripe pronto',note:'Link de pesquisa na Amazon Brasil com seu apoio ao Achô.',url,label:raw});
+  }else{
+    hideAmazonPreview();
+  }
+}
+
 $('q').addEventListener('input',()=>{
   clearTimeout(searchTimer);
   if(!state.amazonTouched&&$('amazonQuery'))$('amazonQuery').value=$('q').value;
   searchTimer=setTimeout(()=>update(),160);
 });
-$('q').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('q').value){$('q').value='';if(!state.amazonTouched&&$('amazonQuery'))$('amazonQuery').value='';update()}});
-$('amazonQuery')?.addEventListener('input',()=>{state.amazonTouched=Boolean($('amazonQuery').value.trim())});
-$('amazonForm')?.addEventListener('submit',e=>{
+$('q').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('q').value){$('q').value='';if(!state.amazonTouched&&$('amazonQuery')){$('amazonQuery').value='';hideAmazonPreview()}update()}});
+$('amazonQuery')?.addEventListener('input',()=>{state.amazonTouched=Boolean($('amazonQuery').value.trim());refreshAmazonPreviewFromInput()});
+$('amazonQuery')?.addEventListener('paste',()=>setTimeout(()=>refreshAmazonPreviewFromInput({immediate:true}),10));
+$('amazonConvert')?.addEventListener('click',async()=>{
+  const raw=$('amazonQuery')?.value?.trim()||'';
+  if(!raw){
+    const url=buildAmazonSiteStripeUrl('',state.amazon?.partnerTag);
+    showAmazonPreview({badge:'Ofertas do Dia · SiteStripe pronto',note:'Cole o link de qualquer produto da Amazon acima ou use o link das Ofertas do Dia abaixo.',url});
+    return;
+  }
+  const resolved=await resolveAmazonInput(raw);
+  if(resolved?.url){
+    showAmazonPreview({
+      badge:resolved.asin?`Produto ${resolved.asin} · SiteStripe pronto`:'Link SiteStripe pronto',
+      note:'Tudo certo! Abra o link abaixo para comprar apoiando o Achô (ou copie e compartilhe).',
+      url:resolved.url,
+      label:resolved.label,
+    });
+    toast('Link SiteStripe de apoio gerado!','sparkle');
+  }
+});
+$('amazonForm')?.addEventListener('submit',async e=>{
   e.preventDefault();
-  const target=buildAmazonSiteStripeUrl($('amazonQuery').value,state.amazon?.partnerTag);
-  window.open(target,'_blank','noopener,noreferrer');
+  const raw=$('amazonQuery')?.value?.trim()||'';
+  if(!isAmazonMobileShortLink(raw)){
+    const info=classifyAmazonInput(raw);
+    if(info.kind==='external_url'){
+      toast('Cole um link oficial da Amazon Brasil (amazon.com.br ou a.co) ou digite o produto.','alert');
+      return;
+    }
+    const target=buildAmazonSiteStripeUrl(raw,state.amazon?.partnerTag);
+    window.open(target,'_blank','noopener,noreferrer');
+    return;
+  }
+  const resolved=await resolveAmazonInput(raw);
+  if(resolved?.url){
+    showAmazonPreview({
+      badge:resolved.asin?`Produto ${resolved.asin} · SiteStripe pronto`:'Link SiteStripe pronto',
+      note:'Link convertido! Clique em "Comprar apoiando o Achô" abaixo caso o navegador bloqueie nova aba.',
+      url:resolved.url,
+      label:resolved.label,
+    });
+    window.open(resolved.url,'_blank','noopener,noreferrer');
+  }
 });
-$('amazonCopy')?.addEventListener('click',async()=>{
-  const target=buildAmazonSiteStripeUrl($('amazonQuery')?.value,state.amazon?.partnerTag);
-  try{await navigator.clipboard.writeText(target);toast('Link Amazon SiteStripe copiado!','copy')}
-  catch{toast('Link gerado: '+target,'alert')}
-});
-$('amazonShare')?.addEventListener('click',()=>{
-  const data=buildAmazonSearchShareData($('amazonQuery')?.value,state.amazon?.partnerTag);
-  sharePayload({...data,successMessage:'Busca Amazon copiada para compartilhar!'});
+async function copyAmazonLink(){
+  const resolved=await resolveAmazonInput($('amazonQuery')?.value);
+  if(!resolved?.url)return;
+  try{await navigator.clipboard.writeText(resolved.url);toast('Link Amazon SiteStripe copiado!','copy')}
+  catch{toast('Link gerado: '+resolved.url,'alert')}
+}
+$('amazonCopy')?.addEventListener('click',copyAmazonLink);
+$('amazonPreviewCopy')?.addEventListener('click',copyAmazonLink);
+$('amazonShare')?.addEventListener('click',async()=>{
+  const raw=$('amazonQuery')?.value?.trim()||'';
+  const resolved=await resolveAmazonInput(raw);
+  if(!resolved?.url)return;
+  const info=classifyAmazonInput(raw);
+  const data=(info.kind==='product'||info.kind==='amazon_url'||resolved.resolvedFromShortLink)
+    ?buildAmazonSupportShareData(resolved.url,resolved.label)
+    :buildAmazonSearchShareData(raw,state.amazon?.partnerTag);
+  sharePayload({...data,successMessage:'Link Amazon copiado para compartilhar!'});
 });
 for(const id of ['store','type','risk','sort'])$(id).addEventListener('change',()=>update({transition:true}));
 $('discount').addEventListener('input',()=>{paintRange();clearTimeout(rangeTimer);rangeTimer=setTimeout(()=>update(),120)});

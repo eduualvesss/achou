@@ -229,9 +229,9 @@ public class AmazonConnector extends AbstractRetailerConnector {
     }
 
     public String buildSiteStripeSearchUrl(String keyword) {
-        String encodedTag = URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
+        String siteStripeParams = buildSiteStripeQueryParams();
         if (!notBlank(keyword)) {
-            return "https://www.amazon.com.br/gp/goldbox?tag=" + encodedTag;
+            return "https://www.amazon.com.br/gp/goldbox?" + siteStripeParams;
         }
         String trimmed = keyword.trim();
         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
@@ -239,21 +239,19 @@ public class AmazonConnector extends AbstractRetailerConnector {
         }
         Optional<String> asin = extractAsin(trimmed);
         if (asin.isPresent()) {
-            return "https://www.amazon.com.br/dp/" + asin.get() + "?tag=" + encodedTag;
+            return "https://www.amazon.com.br/dp/" + asin.get() + "?" + siteStripeParams;
         }
         return "https://www.amazon.com.br/s?k="
                 + URLEncoder.encode(trimmed, StandardCharsets.UTF_8)
-                + "&tag=" + encodedTag;
+                + "&" + siteStripeParams;
     }
 
     public String buildSiteStripeDealsUrl() {
-        return "https://www.amazon.com.br/gp/goldbox?tag="
-                + URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
+        return "https://www.amazon.com.br/gp/goldbox?" + buildSiteStripeQueryParams();
     }
 
     public String buildSiteStripeBestSellersUrl() {
-        return "https://www.amazon.com.br/gp/bestsellers?tag="
-                + URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
+        return "https://www.amazon.com.br/gp/bestsellers?" + buildSiteStripeQueryParams();
     }
 
     public UnifiedOffer buildSiteStripeOffer(AmazonSiteStripeOfferRequest req) {
@@ -339,6 +337,11 @@ public class AmazonConnector extends AbstractRetailerConnector {
         return clean;
     }
 
+    private String buildSiteStripeQueryParams() {
+        String encodedTag = URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
+        return "tag=" + encodedTag + "&linkCode=ll1&language=pt_BR";
+    }
+
     @Override
     public String buildAffiliateUrl(String originalUrl, String campaignSubId) {
         String clean = sanitizeExternalUrl(originalUrl);
@@ -346,15 +349,27 @@ public class AmazonConnector extends AbstractRetailerConnector {
             throw new RegraDeNegocioException("originalUrl é obrigatória para gerar link de afiliado");
         }
         String host = URI.create(clean).getHost();
-        if (host != null && ("amzn.to".equalsIgnoreCase(host) || "a.co".equalsIgnoreCase(host))) {
+        if (host != null && "amzn.to".equalsIgnoreCase(host)) {
             return clean;
         }
-        String encodedTag = URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
-        if (clean.matches(".*[?&]tag=[^&#]*.*")) {
-            return clean.replaceFirst("([?&])tag=[^&#]*", "$1tag=" + encodedTag);
+        Optional<String> asin = extractAsin(clean);
+        if (asin.isPresent() && host != null && host.toLowerCase(Locale.ROOT).endsWith("amazon.com.br")) {
+            return "https://www.amazon.com.br/dp/" + asin.get() + "?" + buildSiteStripeQueryParams();
         }
-        String sep = clean.contains("?") ? "&" : "?";
-        return clean + sep + "tag=" + encodedTag;
+        String encodedTag = URLEncoder.encode(getEffectivePartnerTag(), StandardCharsets.UTF_8);
+        String out = clean;
+        if (out.matches(".*[?&]tag=[^&#]*.*")) {
+            out = out.replaceFirst("([?&])tag=[^&#]*", "$1tag=" + encodedTag);
+        } else {
+            out = out + (out.contains("?") ? "&" : "?") + "tag=" + encodedTag;
+        }
+        if (!out.matches(".*[?&]linkCode=[^&#]*.*")) {
+            out = out + "&linkCode=ll1";
+        }
+        if (!out.matches(".*[?&]language=[^&#]*.*")) {
+            out = out + "&language=pt_BR";
+        }
+        return out;
     }
 
     private JsonNode postCreatorsApi(String path, Map<String, Object> payload) {

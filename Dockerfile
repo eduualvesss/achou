@@ -16,9 +16,11 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup \
 
 COPY --from=build /app/target/catalogo-promocoes-*.jar app.jar
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
-RUN sed -i 's/\r$//' /app/docker-entrypoint.sh \
+RUN java -Djarmode=tools -jar /app/app.jar extract --destination /app/extracted \
+    && rm -f /app/app.jar \
+    && sed -i 's/\r$//' /app/docker-entrypoint.sh \
     && chmod 755 /app/docker-entrypoint.sh \
-    && chown appuser:appgroup /app/app.jar /app/docker-entrypoint.sh
+    && chown -R appuser:appgroup /app/extracted /app/docker-entrypoint.sh
 
 USER appuser
 EXPOSE 8080

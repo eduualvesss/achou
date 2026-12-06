@@ -146,6 +146,13 @@ img{max-width:100%}
 .amazon-shortcuts{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
 .amazon-shortcut{display:inline-flex;align-items:center;gap:5px;text-decoration:none;background:var(--bg);border:1px solid var(--line-2);color:var(--ink-2);border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:700;transition:border-color .2s,background .2s,color .2s,transform .2s var(--spring)}
 .amazon-shortcut:hover{border-color:var(--plum);background:var(--plum-50);color:var(--plum);transform:translateY(-1px)}
+.amazon-preview{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;background:var(--lime-50);border:1px solid #d5f2a2;border-radius:16px;padding:12px 14px;animation:fade-in .25s var(--ease)}
+.amazon-preview-info{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.amazon-preview-badge{align-self:flex-start;background:var(--plum);color:var(--lime);border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase}
+.amazon-preview-note{margin:0;font-size:12.5px;font-weight:650;color:var(--ink-2)}
+.amazon-preview-url{font:650 12px/1.35 "Cascadia Mono",Consolas,ui-monospace,monospace;color:var(--plum-700);background:var(--surface);border:1px solid #d9eec0;border-radius:8px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.amazon-preview-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.amazon-preview-actions .btn{padding:9px 14px;font-size:13px}
 
 /* ── Categorias ──────────────────────────────────────────────────────────── */
 .category-bar{display:flex;gap:9px;overflow-x:auto;padding:16px 2px 24px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 92%,transparent);mask-image:linear-gradient(90deg,#000 92%,transparent)}

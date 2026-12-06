@@ -71,10 +71,38 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     assert.equal(healthJson.amazon?.partnerTag, 'achoupromo0f-20');
     assert.equal(healthJson.amazon?.shareEnabled, true);
 
-    const offersRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/offers`);
+    const offersRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/offers`, {
+      headers: {'Accept-Encoding': 'gzip'},
+    });
     assert.equal(offersRes.status, 200);
     const offersJson = await offersRes.json();
     assert.equal(offersJson.amazon?.partnerTag, 'achoupromo0f-20');
+
+    const rootGzip = await fetch(`http://127.0.0.1:${vitrinePort}/`, {
+      headers: {'Accept-Encoding': 'gzip'},
+    });
+    assert.equal(rootGzip.status, 200);
+    assert.equal(rootGzip.headers.get('content-encoding'), 'gzip');
+
+    // Conversor SiteStripe: URL Amazon vira link canonico com tag achoupromo0f-20&linkCode=ll1&language=pt_BR
+    const convOk = await fetch(`http://127.0.0.1:${vitrinePort}/api/amazon/sitestripe-link`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({input: 'https://www.amazon.com.br/dp/B09B8VGCR8/ref=sr_1_1?qid=123'}),
+    });
+    assert.equal(convOk.status, 200);
+    const convJson = await convOk.json();
+    assert.equal(convJson.ok, true);
+    assert.equal(convJson.asin, 'B09B8VGCR8');
+    assert.equal(convJson.url, 'https://www.amazon.com.br/dp/B09B8VGCR8?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR');
+
+    // URL externa nao-Amazon -> 400
+    const convBad = await fetch(`http://127.0.0.1:${vitrinePort}/api/amazon/sitestripe-link`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({input: 'http://169.254.169.254/latest/meta-data'}),
+    });
+    assert.equal(convBad.status, 400);
 
     // 1a coleta -> 200 + encaminha X-Internal-Api-Key da api-busca
     const c1 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect`, {method: 'POST'});
