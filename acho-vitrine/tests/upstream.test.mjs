@@ -31,7 +31,7 @@ test('resolveUpstreamConfig deriva endpoints via FILTER_SERVICE_URL e SEARCH_SER
   });
   assert.equal(
     cfg.upstreamUrl,
-    'https://api-filtros.internal/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&size=100',
+    'https://api-filtros.internal/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&size=150',
   );
   assert.equal(
     cfg.searchCollectUrl,
@@ -40,7 +40,8 @@ test('resolveUpstreamConfig deriva endpoints via FILTER_SERVICE_URL e SEARCH_SER
   assert.equal(cfg.apiKey, 'segredo-interno');
   assert.equal(cfg.timeoutMs, 45000);
   assert.equal(cfg.collectTimeoutMs, 50000);
-  assert.equal(cfg.collectCooldownMs, 90000);
+  assert.equal(cfg.collectCooldownMs, 15000);
+  assert.equal(cfg.autoCollectIntervalMs, 1800000);
 });
 
 test('resolveUpstreamConfig cai para modo demonstracao sem URL e aplica piso de timeout', () => {
@@ -50,5 +51,6 @@ test('resolveUpstreamConfig cai para modo demonstracao sem URL e aplica piso de 
   assert.equal(cfg.apiKey, '');
   assert.equal(cfg.timeoutMs, 1000);
   assert.equal(cfg.collectTimeoutMs, 1000);
-  assert.equal(cfg.collectCooldownMs, 90000);
+  assert.equal(cfg.collectCooldownMs, 15000);
+  assert.equal(cfg.autoCollectIntervalMs, 1800000);
 });

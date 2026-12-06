@@ -1,4 +1,4 @@
-const DEFAULT_FILTER_QUERY = '/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&size=100';
+const DEFAULT_FILTER_QUERY = '/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&size=150';
 const DEFAULT_SEARCH_COLLECT_PATH = '/ofertas/coletar-e-filtrar?limite=12';
 
 function parseBoundedMs(raw, fallback, min) {
@@ -38,6 +38,7 @@ export function resolveUpstreamConfig(env = process.env) {
       '',
     timeoutMs: parseBoundedMs(env.UPSTREAM_TIMEOUT_MS, 45000, 1000),
     collectTimeoutMs: parseBoundedMs(env.COLLECT_TIMEOUT_MS, 50000, 1000),
-    collectCooldownMs: parseBoundedMs(env.COLLECT_COOLDOWN_MS, 90000, 0),
+    collectCooldownMs: parseBoundedMs(env.COLLECT_COOLDOWN_MS, 15000, 0),
+    autoCollectIntervalMs: parseBoundedMs(env.AUTO_COLLECT_INTERVAL_MS, 1800000, 60000),
   };
 }

@@ -113,6 +113,8 @@ function deriveRisk(status, x) {
   else if (x.officialStore) facts.push('Loja oficial.');
   if (x.rating) facts.push(`Nota ${fmt(x.rating)} de 5${x.reviews ? ` em ${x.reviews.toLocaleString('pt-BR')} avaliações` : ''}.`);
   const score = x.qualityScore !== undefined ? ` (nota de qualidade ${Math.round(x.qualityScore)}/100)` : '';
+  if (status === 'APPROVED' && x.siteStripe && !x.sandbox)
+    return {risk: 'BAIXO', reason: [`Seleção oficial Amazon Brasil com link SiteStripe (achoupromo0f-20) aprovada no filtro do Achô${score}. Confirme preço e disponibilidade atualizados diretamente na Amazon.`, ...facts].join(' ')};
   if (status === 'APPROVED' && x.discountVerified)
     return {risk: 'BAIXO', reason: [`Aprovada pelo filtro antifraude${score}. Desconto real${x.realDiscount ? ` de ${fmt(x.realDiscount)}%` : ''} confirmado pelo histórico de preços.`, ...facts].join(' ')};
   if (status === 'APPROVED' && x.officialStore && !x.sandbox)
@@ -143,6 +145,8 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString()) {
   if (status === 'REJECTED' || status === 'EXPIRED') return {blocked: true};
 
   const sandbox = plain(pick(raw, ['dataSourceMode', 'modoOrigem']) ?? '').toUpperCase() === 'SANDBOX' || raw.sandbox === true;
+  const connectorSource = text(pick(raw, ['connectorSource', 'fonteConector']))?.toUpperCase();
+  const isSiteStripe = connectorSource === 'AMAZON_SITESTRIPE';
   const price = parseMoney(pick(raw, ['price', 'pricing.currentPrice', 'currentPrice', 'precoAtual', 'preco_atual', 'precoPromocional', 'preco', 'valor', 'salePrice']));
   const originalRaw = pick(raw, ['originalPrice', 'pricing.originalPrice', 'precoOriginal', 'preco_original', 'precoAntigo', 'precoDe', 'valorOriginal', 'oldPrice', 'listPrice']);
   let title = text(pick(raw, ['title', 'titulo', 'nome', 'name', 'produto', 'product']));
@@ -176,6 +180,7 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString()) {
     realDiscount: num(pick(raw, ['realDiscountPercentage', 'descontoRealCalculado', 'realDiscount'])),
     discountVerified: bool(pick(raw, ['realDiscountVerified', 'descontoRealVerificado', 'discountVerified'])),
     qualityScore: num(pick(raw, ['qualityScore', 'scoreQualidade'])),
+    siteStripe: isSiteStripe || undefined,
   };
   for (const k of Object.keys(x)) if (x[k] === undefined) delete x[k];
 
@@ -183,6 +188,7 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString()) {
   const derived = deriveRisk(status, x);
   const heat = Number(pick(raw, ['heat', 'qualityScore', 'scoreQualidade', 'calor', 'temperatura', 'score', 'pontuacao']));
   delete x.qualityScore;
+  delete x.siteStripe;
 
   const explicitOriginal = has(originalRaw) ? parseMoney(originalRaw) : NaN;
   const fallbackOriginal = x.medianPrice30d > price ? x.medianPrice30d : price;
@@ -193,7 +199,7 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString()) {
     title,
     store,
     category: prettyCategory(pick(raw, ['category.canonicalCategory', 'canonicalCategory', 'categoriaCanonica', 'category', 'categoria']), title) || 'Outros',
-    type: text(pick(raw, ['type', 'tipo', 'tipoOferta', 'tipo_oferta', 'offerType'])) || (couponCode ? 'Cupom' : international ? 'Internacional' : 'Desconto direto'),
+    type: text(pick(raw, ['type', 'tipo', 'tipoOferta', 'tipo_oferta', 'offerType'])) || (isSiteStripe ? 'SiteStripe Amazon' : couponCode ? 'Cupom' : international ? 'Internacional' : 'Desconto direto'),
     originalPrice,
     price,
     risk: has(explicitRisk) ? normalizeRisk(explicitRisk) : derived.risk,

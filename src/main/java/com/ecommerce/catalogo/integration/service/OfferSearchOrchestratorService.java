@@ -50,6 +50,10 @@ public class OfferSearchOrchestratorService {
     }
 
     public AggregatedSearchResponse searchAcrossRetailers(SearchCriteria criteria, boolean dispatchToFilter) {
+        return searchAcrossRetailers(criteria, dispatchToFilter, false);
+    }
+
+    public AggregatedSearchResponse searchAcrossRetailers(SearchCriteria criteria, boolean dispatchToFilter, boolean forceRefresh) {
         String correlationId = UUID.randomUUID().toString();
         List<RetailerConnector> targets = connectorRegistry.listEnabled(criteria.retailers());
 
@@ -84,9 +88,12 @@ public class OfferSearchOrchestratorService {
 
         FilterDispatchOutcome dispatchOutcome = null;
         if (dispatchToFilter) {
-            List<UnifiedOffer> unseenOffers = deduplicator.filterUnseenForDispatch(finalOffers);
+            List<UnifiedOffer> unseenOffers = forceRefresh
+                    ? finalOffers.stream().limit(200).toList()
+                    : deduplicator.filterUnseenForDispatch(finalOffers);
             dispatchOutcome = filterServiceClient.dispatchBatch(unseenOffers, correlationId);
-            if (!"SENT".equals(dispatchOutcome.status())
+            if (!forceRefresh
+                    && !"SENT".equals(dispatchOutcome.status())
                     && !"SKIPPED_EMPTY_OR_ALREADY_SEEN".equals(dispatchOutcome.status())) {
                 deduplicator.unmarkDispatched(unseenOffers);
             }

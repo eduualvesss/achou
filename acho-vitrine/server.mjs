@@ -23,6 +23,7 @@ const {
   timeoutMs,
   collectTimeoutMs,
   collectCooldownMs,
+  autoCollectIntervalMs,
 } = resolveUpstreamConfig(process.env); // X-Internal-Api-Key das APIs internas (fica só no servidor)
 
 const directDb = createDirectOffersReader(process.env);
@@ -85,7 +86,7 @@ async function fetchWithRetry(url, makeOptions, retries = 2) {
 
 async function fetchDirectDatabase() {
   const fetchedAt = new Date().toISOString();
-  const rows = await directDb.fetchApprovedOffers(100);
+  const rows = await directDb.fetchApprovedOffers(150);
   if (!Array.isArray(rows)) return null;
   const result = normalizeOffers(rows, fetchedAt);
   if (!result) throw Error('contrato: resposta direta do banco inválida');
@@ -185,7 +186,7 @@ async function runCollect({termo = '', force = false} = {}) {
     const current = await offers();
     return {status: current.status, body: {...current.body, skipped: true}};
   }
-  const effectiveCooldown = (force || termo) ? Math.min(collectCooldownMs, 20000) : collectCooldownMs;
+  const effectiveCooldown = (force || termo) ? Math.min(collectCooldownMs, 15000) : collectCooldownMs;
   if (!collectInflight && lastCollectAt && Date.now() - lastCollectAt < effectiveCooldown) {
     const current = await offers();
     return {status: current.status, body: {...current.body, cooldown: true, collection: lastCollectionSummary}};
@@ -196,6 +197,7 @@ async function runCollect({termo = '', force = false} = {}) {
     try {
       const target = new URL(searchCollectUrl);
       if (termo) target.searchParams.set('termo', termo);
+      if (force) target.searchParams.set('forcarAtualizacao', 'true');
       const headers = {Accept: 'application/json'};
       if (searchApiKey) headers['X-Internal-Api-Key'] = searchApiKey;
       const res = await fetchWithRetry(
@@ -425,11 +427,19 @@ const server = http.createServer(async (req, res) => {
           fastDbConnected: directDb.enabled,
           searchConnected: Boolean(searchCollectUrl),
           amazon: amazonConfig,
+          refreshPolicy: {
+            onLoad: true,
+            intervalMinutes: Math.round(autoCollectIntervalMs / 60000),
+            lastCollectAt: lastCollectAt ? new Date(lastCollectAt).toISOString() : null,
+          },
         }),
       });
     }
     if (path === '/api/offers') {
       const {status, body} = await offers();
+      if (searchCollectUrl && !collectInflight && (!lastCollectAt || Date.now() - lastCollectAt >= autoCollectIntervalMs)) {
+        void runCollect({force: true}); // se requisitado após 30 min sem atualização, reabastece em segundo plano
+      }
       return sendResponse(req, res, {
         status,
         contentType: 'application/json',

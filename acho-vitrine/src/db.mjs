@@ -153,7 +153,7 @@ export function createDirectOffersReader(env = process.env) {
 
   return {
     enabled: true,
-    async fetchApprovedOffers(limit = 100) {
+    async fetchApprovedOffers(limit = 150) {
       pool ??= new Pool(cfg);
       const {rows} = await pool.query(APPROVED_OFFERS_SQL, [blockSandbox, limit]);
       return rows.map(mapOfferRow);

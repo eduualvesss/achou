@@ -12,17 +12,20 @@ import com.ecommerce.catalogo.integration.service.PriceAndCurrencyNormalizer;
 import com.ecommerce.catalogo.integration.util.CryptoSigningUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
@@ -56,6 +59,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
     private final ObjectMapper objectMapper;
     private volatile String cachedAccessToken;
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
+    private volatile List<AmazonSiteStripeOfferRequest> cachedSiteStripeCatalog;
 
     public AmazonConnector(
             IntegrationProperties properties,
@@ -85,16 +89,27 @@ public class AmazonConnector extends AbstractRetailerConnector {
         return Math.max(0.5, properties.getRetailers().getAmazon().getMaxTps());
     }
 
-    @Override
-    public boolean hasRealCredentials() {
+    public boolean hasCreatorsApiCredentials() {
         IntegrationProperties.Amazon cfg = properties.getRetailers().getAmazon();
         return notBlank(cfg.getCredentialId())
                 && notBlank(cfg.getCredentialSecret())
                 && notBlank(cfg.getPartnerTag());
     }
 
+    public boolean hasSiteStripePartnerTag() {
+        return notBlank(getEffectivePartnerTag());
+    }
+
+    @Override
+    public boolean hasRealCredentials() {
+        return hasCreatorsApiCredentials() || hasSiteStripePartnerTag();
+    }
+
     @Override
     protected List<UnifiedOffer> executeRealSearch(SearchCriteria criteria) {
+        if (!hasCreatorsApiCredentials()) {
+            return executeSiteStripeCatalogSearch(criteria);
+        }
         IntegrationProperties.Amazon cfg = properties.getRetailers().getAmazon();
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("Keywords", criteria.keyword().isBlank() ? "ofertas" : criteria.keyword());
@@ -119,8 +134,14 @@ public class AmazonConnector extends AbstractRetailerConnector {
 
     @Override
     protected Optional<UnifiedOffer> executeRealGetOffer(String externalId) {
+        String cleanAsin = externalId.replace("SANDBOX-", "").trim().toUpperCase(Locale.ROOT);
+        if (!hasCreatorsApiCredentials()) {
+            return loadSiteStripeCatalog().stream()
+                    .filter(item -> cleanAsin.equalsIgnoreCase(item.productUrlOrAsin()))
+                    .map(this::buildSiteStripeOffer)
+                    .findFirst();
+        }
         IntegrationProperties.Amazon cfg = properties.getRetailers().getAmazon();
-        String cleanAsin = externalId.replace("SANDBOX-", "");
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("ItemIds", List.of(cleanAsin));
         payload.put("PartnerTag", cfg.getPartnerTag());
@@ -134,6 +155,50 @@ public class AmazonConnector extends AbstractRetailerConnector {
             return Optional.of(normalize(items.get(0), DataSourceMode.REAL));
         }
         return Optional.empty();
+    }
+
+    protected List<UnifiedOffer> executeSiteStripeCatalogSearch(SearchCriteria criteria) {
+        String kw = normalizeKeyword(criteria.keyword());
+        int limit = Math.max(1, Math.min(20, criteria.limit()));
+        List<UnifiedOffer> results = new ArrayList<>();
+        for (AmazonSiteStripeOfferRequest item : loadSiteStripeCatalog()) {
+            if (!kw.isEmpty()) {
+                String haystack = normalizeKeyword(item.title() + " " + (item.category() == null ? "" : item.category()));
+                if (!haystack.contains(kw)) {
+                    continue;
+                }
+            }
+            results.add(buildSiteStripeOffer(item));
+            if (results.size() >= limit) {
+                break;
+            }
+        }
+        return results;
+    }
+
+    private List<AmazonSiteStripeOfferRequest> loadSiteStripeCatalog() {
+        List<AmazonSiteStripeOfferRequest> cached = cachedSiteStripeCatalog;
+        if (cached != null) {
+            return cached;
+        }
+        try (InputStream in = new ClassPathResource("amazon-sitestripe-catalog.json").getInputStream()) {
+            AmazonSiteStripeOfferRequest[] items = objectMapper.readValue(in, AmazonSiteStripeOfferRequest[].class);
+            List<AmazonSiteStripeOfferRequest> loaded = items == null ? List.of() : List.of(items);
+            cachedSiteStripeCatalog = loaded;
+            return loaded;
+        } catch (Exception ex) {
+            throw new ConnectorExecutionException(RetailerId.AMAZON,
+                    "Falha ao carregar catálogo Amazon SiteStripe: " + ex.getMessage(), false, ex);
+        }
+    }
+
+    private static String normalizeKeyword(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String ascii = Normalizer.normalize(raw, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        return ascii.toLowerCase(Locale.ROOT).trim();
     }
 
     @Override

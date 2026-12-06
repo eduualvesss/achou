@@ -3,11 +3,12 @@ import {money,discount,filterOffers,safeLink,safeImage,risks,pitch,timeLeft,time
 const $=id=>document.getElementById(id);
 const NS='http://www.w3.org/2000/svg';
 const PAGE=12;
-const POLL_MS=60000;
+const POLL_MS=5*60*1000;
+const COLLECT_INTERVAL_MS=30*60*1000;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 const calm=()=>motion.matches;
 
-const state={items:[],category:'',hot:false,savedOnly:false,limit:PAGE,mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,collection:null,pollCount:0,amazon:{enabled:true,shareEnabled:true,partnerTag:DEFAULT_AMAZON_TAG},amazonTouched:false,deepLinkHandled:false,resolvedShortLinks:new Map()};
+const state={items:[],category:'',hot:false,savedOnly:false,limit:PAGE,mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,collection:null,lastCollectAt:0,amazon:{enabled:true,shareEnabled:true,partnerTag:DEFAULT_AMAZON_TAG},amazonTouched:false,deepLinkHandled:false,resolvedShortLinks:new Map()};
 const OFFERS_CACHE_KEY='acho:offers_cache_v1';
 const OFFERS_CACHE_MAX_AGE_MS=1800_000;
 function readCachedOffers(){
@@ -28,7 +29,7 @@ function saveCachedOffers(data){
       fetchedAt:data.fetchedAt,
       mode:'live',
       amazon:data.amazon,
-      offers:data.offers.slice(0,100),
+      offers:data.offers.slice(0,150),
     }));
   }catch{}
 }
@@ -48,8 +49,19 @@ try{
 }catch{}
 
 const riskLabels={BAIXO:'Baixo risco',MODERADO:'Risco moderado',ALTO:'Alto risco',INDETERMINADO:'Risco indeterminado'};
-const drawings={headphones:'<path d="M9 29v-5a15 15 0 0 1 30 0v5"/><rect x="7" y="25" width="9" height="15" rx="4"/><rect x="32" y="25" width="9" height="15" rx="4"/>',watch:'<rect x="15" y="13" width="18" height="22" rx="5"/><path d="M19 13V4h10v9M19 35v9h10v-9M24 18v7l4 3"/>',keyboard:'<rect x="3" y="13" width="42" height="23" rx="4"/><path d="M8 20h32M8 26h32M13 31h22"/>',coffee:'<path d="M11 9h26v33H11zM16 15h16M18 25h12v9H18zM24 19v5"/>',gamepad:'<path d="M12 14h24c7 0 12 18 7 22-4 4-9-6-13-6H18c-4 0-9 10-13 6-5-4 0-22 7-22zM10 23h12M16 17v12M33 20h1M39 25h1"/>',shoe:'<path d="M5 28l13-2 6-15 8 13 11 6v9H5zM5 34h38M22 22l7 4M19 26l7 4"/>',bottle:'<rect x="14" y="15" width="20" height="27" rx="5"/><path d="M19 15V6h10v9M18 25h12M18 30h12"/>',monitor:'<rect x="4" y="7" width="40" height="28" rx="3"/><path d="M24 35v7M14 42h20"/>',tag:'<path d="M6 9h19l17 17-17 16L6 25z"/><circle cx="15" cy="18" r="3"/>'};
-const categoryDrawing={'Eletrônicos':'headphones','Informática':'keyboard','Casa':'coffee','Games':'gamepad','Moda':'shoe','Beleza':'bottle'};
+const drawings={headphones:'<path d="M9 29v-5a15 15 0 0 1 30 0v5"/><rect x="7" y="25" width="9" height="15" rx="4"/><rect x="32" y="25" width="9" height="15" rx="4"/>',watch:'<rect x="15" y="13" width="18" height="22" rx="5"/><path d="M19 13V4h10v9M19 35v9h10v-9M24 18v7l4 3"/>',keyboard:'<rect x="3" y="13" width="42" height="23" rx="4"/><path d="M8 20h32M8 26h32M13 31h22"/>',coffee:'<path d="M11 9h26v33H11zM16 15h16M18 25h12v9H18zM24 19v5"/>',gamepad:'<path d="M12 14h24c7 0 12 18 7 22-4 4-9-6-13-6H18c-4 0-9 10-13 6-5-4 0-22 7-22zM10 23h12M16 17v12M33 20h1M39 25h1"/>',shoe:'<path d="M5 28l13-2 6-15 8 13 11 6v9H5zM5 34h38M22 22l7 4M19 26l7 4"/>',bottle:'<rect x="14" y="15" width="20" height="27" rx="5"/><path d="M19 15V6h10v9M18 25h12M18 30h12"/>',monitor:'<rect x="4" y="7" width="40" height="28" rx="3"/><path d="M24 35v7M14 42h20"/>',speaker:'<circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="4"/><path d="M14 14a14 14 0 0 1 20 0M10 24a14 14 0 0 0 28 0"/>',ereader:'<rect x="10" y="6" width="28" height="36" rx="4"/><path d="M15 14h18M15 20h18M15 26h12M22 36h4"/>',tvstick:'<rect x="13" y="10" width="22" height="28" rx="4"/><path d="M19 10V5h10v5M24 22l5 3-5 3z"/>',ssd:'<rect x="8" y="12" width="32" height="24" rx="3"/><path d="M14 36v5M20 36v5M26 36v5M32 36v5M14 19h10M14 25h18"/>',gpu:'<rect x="5" y="13" width="38" height="22" rx="4"/><circle cx="17" cy="24" r="5"/><circle cx="31" cy="24" r="5"/><path d="M5 20H2M5 28H2"/>',tag:'<path d="M6 9h19l17 17-17 16L6 25z"/><circle cx="15" cy="18" r="3"/>'};
+const categoryDrawing={'Eletrônicos':'headphones','Informática':'keyboard','Casa':'coffee','Games':'gamepad','Moda':'shoe','Beleza':'bottle','Áudio':'headphones','TV e vídeo':'tvstick'};
+function inferDrawingKey(o){
+  if(o.icon&&drawings[o.icon])return o.icon;
+  const t=String(o.title||'').toLowerCase();
+  if(/\b(echo\s?(dot|pop|show)|alexa|smart speaker)\b/.test(t))return 'speaker';
+  if(/\bkindle\b/.test(t))return 'ereader';
+  if(/\b(fire\s?tv|streaming|chromecast)\b/.test(t))return 'tvstick';
+  if(/\b(ssd|nvme)\b/.test(t))return 'ssd';
+  if(/\b(rtx|geforce|radeon|placa de v[ií]deo)\b/.test(t))return 'gpu';
+  if(/\b(monitor|smart\s?tv|oled|qled)\b/.test(t))return 'monitor';
+  return categoryDrawing[o.category]||'tag';
+}
 const icons={
   heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   arrow:'<path d="M7 17 17 7M9 7h8v8"/>',
@@ -82,7 +94,7 @@ const icons={
 /* ── Utilidades de DOM ───────────────────────────────────────────────────── */
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function icon(name,cls='ico'){const s=document.createElementNS(NS,'svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class',cls);s.setAttribute('aria-hidden','true');s.innerHTML=icons[name];return s}
-function drawing(o){const s=document.createElementNS(NS,'svg');s.setAttribute('viewBox','0 0 48 48');s.setAttribute('class','fallback');s.setAttribute('aria-hidden','true');s.innerHTML=drawings[o.icon]||drawings[categoryDrawing[o.category]]||drawings.tag;return s}
+function drawing(o){const s=document.createElementNS(NS,'svg');s.setAttribute('viewBox','0 0 48 48');s.setAttribute('class','fallback');s.setAttribute('aria-hidden','true');s.innerHTML=drawings[inferDrawingKey(o)];return s}
 function tint(s){let h=0;for(const c of String(s))h=(h*31+c.codePointAt(0))>>>0;return 'tint-'+(h%6)}
 function replay(node,cls){if(calm()||!node)return;node.classList.remove(cls);void node.offsetWidth;node.classList.add(cls)}
 function vtName(id){if(!vtNames.has(id))vtNames.set(id,'offer-'+(vtNames.size+1));return vtNames.get(id)}
@@ -546,7 +558,7 @@ async function triggerRealtimeCollection({force=false,termo='',manual=false}={})
   if(state.loaded)paintStatus({offers:state.items,mode:state.mode});
   try{
     const data=await requestCollect({force,termo});
-    state.collecting=false;syncRefreshBtn();
+    state.collecting=false;state.lastCollectAt=Date.now();syncRefreshBtn();
     applyRealtimeResult(data,{manual});
     return data;
   }catch{
@@ -590,13 +602,12 @@ async function load(){
     return;
   }
 
-  setTimeout(()=>{if(!document.hidden&&!state.collecting)void triggerRealtimeCollection()},700);
+  setTimeout(()=>{if(!document.hidden&&!state.collecting)void triggerRealtimeCollection({force:true})},400);
 }
 async function poll(){
   if(document.hidden||!state.loaded||state.pending)return;
-  state.pollCount++;
-  if(state.pollCount%3===0){
-    await triggerRealtimeCollection();
+  if(!state.lastCollectAt||Date.now()-state.lastCollectAt>=COLLECT_INTERVAL_MS){
+    await triggerRealtimeCollection({force:true});
     return;
   }
   try{

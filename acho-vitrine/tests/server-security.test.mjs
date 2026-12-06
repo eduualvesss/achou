@@ -9,9 +9,11 @@ function listenEphemeral(server) {
 
 test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e rate limit 429', async () => {
   let receivedSearchKey = null;
+  let lastCollectUrl = '';
   const mockApi = http.createServer((req, res) => {
     if (req.url.startsWith('/ofertas/coletar-e-filtrar')) {
       receivedSearchKey = req.headers['x-internal-api-key'] || null;
+      lastCollectUrl = req.url;
       res.writeHead(200, {'Content-Type': 'application/json'});
       return res.end(JSON.stringify({totalReturned: 1, storeStatuses: [{status: 'SUCCESS'}], filterDispatch: {status: 'SENT', approvedCount: 1, rejectedCount: 0}}));
     }
@@ -70,6 +72,8 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     const healthJson = await healthRes.json();
     assert.equal(healthJson.amazon?.partnerTag, 'achoupromo0f-20');
     assert.equal(healthJson.amazon?.shareEnabled, true);
+    assert.equal(healthJson.refreshPolicy?.onLoad, true);
+    assert.equal(healthJson.refreshPolicy?.intervalMinutes, 30);
 
     const offersRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/offers`, {
       headers: {'Accept-Encoding': 'gzip'},
@@ -104,10 +108,11 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     });
     assert.equal(convBad.status, 400);
 
-    // 1a coleta -> 200 + encaminha X-Internal-Api-Key da api-busca
-    const c1 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect`, {method: 'POST'});
+    // 1a coleta forçada -> 200 + encaminha X-Internal-Api-Key da api-busca e forcarAtualizacao=true
+    const c1 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect?force=1`, {method: 'POST'});
     assert.equal(c1.status, 200);
     assert.equal(receivedSearchKey, 'chave-teste-busca');
+    assert.match(lastCollectUrl, /forcarAtualizacao=true/);
 
     // Payload > 4096 bytes -> 413 Payload Too Large (2a requisicao na janela)
     const big = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect`, {

@@ -72,7 +72,7 @@ public class FilterQueryService {
             int size
     ) {
         int safePage = Math.max(0, page);
-        int safeSize = Math.min(100, Math.max(1, size));
+        int safeSize = Math.min(200, Math.max(1, size));
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(
                 Sort.Order.desc("scoreQualidade"),
                 Sort.Order.desc("coletadoEm")
@@ -159,7 +159,7 @@ public class FilterQueryService {
 
     public Page<OfertaFiltradaResponse> getReadyPublicationQueue(int page, int size) {
         int safePage = Math.max(0, page);
-        int safeSize = Math.min(100, Math.max(1, size));
+        int safeSize = Math.min(200, Math.max(1, size));
         Pageable pageable = PageRequest.of(safePage, safeSize);
         return ofertaRepository.findReadyForPublicationQueue(
                 FilterStatus.APPROVED,

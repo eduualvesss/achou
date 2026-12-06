@@ -54,11 +54,12 @@ public class BuscaOfertaController {
             @RequestParam(required = false) String lojas,
             @RequestParam(defaultValue = "true") boolean deduplicarEntreLojas,
             @RequestParam(defaultValue = "1") int pagina,
-            @RequestParam(defaultValue = "20") int limite
+            @RequestParam(defaultValue = "20") int limite,
+            @RequestParam(defaultValue = "false") boolean forcarAtualizacao
     ) {
         SearchCriteria criteria = buildCriteria(
                 termo, categoria, descontoMin, precoMax, lojas, deduplicarEntreLojas, pagina, limite);
-        return orchestrator.searchAcrossRetailers(criteria, true);
+        return orchestrator.searchAcrossRetailers(criteria, true, forcarAtualizacao);
     }
 
     @GetMapping("/amazon/sitestripe-busca")

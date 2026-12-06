@@ -1,0 +1,134 @@
+[
+  {
+    "productUrlOrAsin": "B09B8XVSDP",
+    "title": "Echo Dot (5ª Geração) | Smart Speaker com Alexa — Som ainda melhor",
+    "currentPrice": 479.00,
+    "originalPrice": 649.00,
+    "category": "ELETRONICOS",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.8,
+    "reviewsCount": 14200
+  },
+  {
+    "productUrlOrAsin": "B09WXVH7WK",
+    "title": "Echo Pop | Smart speaker compacto com som envolvente e Alexa",
+    "currentPrice": 299.00,
+    "originalPrice": 399.00,
+    "category": "AUDIO",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.8,
+    "reviewsCount": 9800
+  },
+  {
+    "productUrlOrAsin": "B09B2TSNNN",
+    "title": "Echo Show 5 (3ª Geração) | Smart Display compacto com Alexa e som mais grave",
+    "currentPrice": 649.00,
+    "originalPrice": 849.00,
+    "category": "CASA",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.7,
+    "reviewsCount": 3600
+  },
+  {
+    "productUrlOrAsin": "B0CP31L73X",
+    "title": "Kindle 16 GB (11ª Geração — Modelo Atualizado) | Tela antirreflexo",
+    "currentPrice": 699.00,
+    "originalPrice": 899.00,
+    "category": "ELETRONICOS",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.9,
+    "reviewsCount": 5400
+  },
+  {
+    "productUrlOrAsin": "B0CFPL6CFY",
+    "title": "Kindle Paperwhite 16 GB | Tela antirreflexo de alta resolução à prova d'água",
+    "currentPrice": 899.00,
+    "originalPrice": 1149.00,
+    "category": "ELETRONICOS",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.9,
+    "reviewsCount": 4100
+  },
+  {
+    "productUrlOrAsin": "B0DVK166SV",
+    "title": "Fire TV Stick HD | Streaming em Full HD com Controle Remoto por Voz Alexa",
+    "currentPrice": 349.00,
+    "originalPrice": 479.00,
+    "category": "TV_E_VIDEO",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.8,
+    "reviewsCount": 6700
+  },
+  {
+    "productUrlOrAsin": "B0GSGYB632",
+    "title": "Fire TV Stick 4K | Streaming Ultra HD com Wi-Fi 6 e Dolby Vision",
+    "currentPrice": 449.00,
+    "originalPrice": 599.00,
+    "category": "TV_E_VIDEO",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.8,
+    "reviewsCount": 2900
+  },
+  {
+    "productUrlOrAsin": "B0C4CCMNQT",
+    "title": "Fone de Ouvido Sem Fio JBL Tune 520BT Bluetooth até 57h Preto",
+    "currentPrice": 189.90,
+    "originalPrice": 289.90,
+    "category": "AUDIO",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.8,
+    "reviewsCount": 11200
+  },
+  {
+    "productUrlOrAsin": "B0BBWH1R8H",
+    "title": "SSD Kingston NV2 1TB M.2 2280 NVMe PCIe 4.0 Leitura até 3500MB/s",
+    "currentPrice": 449.90,
+    "originalPrice": 599.90,
+    "category": "INFORMATICA",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.9,
+    "reviewsCount": 8900
+  },
+  {
+    "productUrlOrAsin": "B0DBR3DZWG",
+    "title": "SSD Kingston NV3 1TB M.2 2280 NVMe PCIe 4.0 Leitura até 6000MB/s",
+    "currentPrice": 799.00,
+    "originalPrice": 999.00,
+    "category": "INFORMATICA",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.9,
+    "reviewsCount": 1450
+  },
+  {
+    "productUrlOrAsin": "B0D9HBVNMX",
+    "title": "Console Portátil Retrô Anbernic RG35XX Tela IPS 3,5\" Jogos Clássicos",
+    "currentPrice": 399.90,
+    "originalPrice": 549.90,
+    "category": "GAMES",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.7,
+    "reviewsCount": 620
+  },
+  {
+    "productUrlOrAsin": "B0DV9GC9SR",
+    "title": "Placa de Vídeo MSI GeForce RTX 5070 Ventus 2X OC GDDR7 DLSS 4",
+    "currentPrice": 4899.00,
+    "originalPrice": 5999.00,
+    "category": "INFORMATICA",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.8,
+    "reviewsCount": 210
+  }
+]

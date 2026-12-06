@@ -240,3 +240,26 @@ test('mapeia as 7 lojas oficiais publicas VTEX para nomes curtos da vitrine', ()
   assert.equal(storeName('OSTER'), 'Oster');
   assert.equal(storeName('PHILCO'), 'Philco');
 });
+
+test('adapta boxes AMAZON_SITESTRIPE com tipo SiteStripe Amazon e risco BAIXO', () => {
+  const {offers} = normalizeOffers({
+    content: [
+      {
+        ...filtrada,
+        id: 'amz-1',
+        retailer: 'AMAZON',
+        connectorSource: 'AMAZON_SITESTRIPE',
+        title: 'Echo Dot (5ª Geração) Smart Speaker com Alexa',
+        sellerName: 'Amazon.com.br',
+        isOfficialStore: true,
+        realDiscountVerified: false,
+        urlAffiliate: 'https://www.amazon.com.br/dp/B09B8XVSDP?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR',
+      },
+    ],
+  });
+  assert.equal(offers.length, 1);
+  assert.equal(offers[0].store, 'Amazon');
+  assert.equal(offers[0].type, 'SiteStripe Amazon');
+  assert.equal(offers[0].risk, 'BAIXO');
+  assert.match(offers[0].riskReason, /SiteStripe/);
+});

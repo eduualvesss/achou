@@ -741,5 +741,38 @@ class RetailerConnectorsUnitTest {
         assertThatThrownBy(() -> connector.buildSiteStripeOffer(invalidHost))
                 .isInstanceOf(RegraDeNegocioException.class);
     }
+
+    @Test
+    void amazonConnectorSemCreatorsApiDeveServirBoxesSiteStripeComTagAchouEFiltrarPorTermo() {
+        IntegrationProperties.Amazon cfg = properties.getRetailers().getAmazon();
+        cfg.setEnabled(true);
+        cfg.setSandboxMode(false);
+        cfg.setCredentialId("");
+        cfg.setCredentialSecret("");
+        cfg.setPartnerTag("achoupromo0f-20");
+
+        AmazonConnector connector = new AmazonConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper);
+
+        assertThat(connector.hasRealCredentials()).isTrue();
+        assertThat(connector.hasCreatorsApiCredentials()).isFalse();
+
+        List<UnifiedOffer> allBoxes = connector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 12));
+        assertThat(allBoxes).hasSize(12);
+        assertThat(allBoxes).allSatisfy(o -> {
+            assertThat(o.retailer()).isEqualTo(RetailerId.AMAZON);
+            assertThat(o.connectorSource()).isEqualTo("AMAZON_SITESTRIPE");
+            assertThat(o.dataSourceMode()).isEqualTo(DataSourceMode.REAL);
+            assertThat(o.seller().isOfficialStore()).isTrue();
+            assertThat(o.urlAffiliate()).contains("tag=achoupromo0f-20").contains("linkCode=ll1").contains("language=pt_BR");
+        });
+
+        List<UnifiedOffer> kindleOnly = connector.search(
+                new SearchCriteria("Kindle", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 12));
+        assertThat(kindleOnly).hasSize(2);
+        assertThat(kindleOnly).allMatch(o -> o.title().contains("Kindle"));
+        assertThat(connector.getOffer("B09B8XVSDP")).isPresent();
+    }
 }
 
