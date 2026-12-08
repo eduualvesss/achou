@@ -516,6 +516,14 @@ class FilterApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].externalId").value("QRY-NOTE-1"))
                 .andExpect(jsonPath("$.content[1].externalId").value("QRY-SSD-2"));
+
+        // Busca multi-token (tokens nao contiguos em qualquer ordem)
+        mockMvc.perform(get("/api/v1/filter/offers")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .param("search", "ssd 1tb"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].externalId").value("QRY-SSD-2"));
     }
 
     private UnifiedOfferDto sampleRealOffer(

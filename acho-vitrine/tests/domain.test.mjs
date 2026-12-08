@@ -12,6 +12,7 @@ import {
   extractAmazonAsin,
   isAmazonMobileShortLink,
   classifyAmazonInput,
+  normalizeStoreSearchTerm,
   buildOfferShareData,
   buildAmazonSupportShareData,
 } from '../public/domain.js';
@@ -86,4 +87,35 @@ test('public/domain.js não expõe tag Amazon e helpers SiteStripe ficam no serv
   assert.ok(amzShare.url.includes('tag=achoupromo0f-20'));
   const support = buildAmazonSupportShareData('https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR', 'Echo');
   assert.ok(support.whatsappUrl.includes('achoupromo0f-20'));
+});
+
+test('busca inteligente por produtos: airfyers, mousepad, tv e multi-token', () => {
+  assert.equal(normalizeStoreSearchTerm('airfyers'), 'air fryer');
+  assert.equal(normalizeStoreSearchTerm('mouse pads'), 'mousepad');
+  assert.equal(normalizeStoreSearchTerm('tvs'), 'smart tv');
+
+  const nowIso = new Date().toISOString();
+  const base = {
+    store: 'Amazon',
+    type: 'Desconto direto',
+    price: 199,
+    originalPrice: 399,
+    risk: 'BAIXO',
+    riskReason: 'Loja oficial',
+    heat: 85,
+    updatedAt: nowIso,
+    expiresAt: null,
+  };
+  const catalog = [
+    {...base, id: 'af-1', title: 'Air Fryer Philco 4L Redstone', category: 'Eletrodomésticos'},
+    {...base, id: 'ms-1', title: 'Mouse Sem Fio Logitech G305 LIGHTSPEED', category: 'Informática'},
+    {...base, id: 'mp-1', title: 'Mouse Pad Gamer Speed Extra Grande 80x30', category: 'Informática'},
+    {...base, id: 'tv-1', title: 'Smart TV TCL 50 Polegadas QLED 4K', category: 'Áudio e vídeo'},
+    {...base, id: 'fp-1', title: 'Controle Gamer Ativado Sem Fio', category: 'Games'},
+  ];
+
+  assert.deepEqual(filterOffers(catalog, {q: 'airfyers'}).map(o => o.id), ['af-1']);
+  assert.deepEqual(filterOffers(catalog, {q: 'mousepad'}).map(o => o.id), ['mp-1']);
+  assert.deepEqual(filterOffers(catalog, {q: 'mouse logitech'}).map(o => o.id), ['ms-1']);
+  assert.deepEqual(filterOffers(catalog, {q: 'tv'}).map(o => o.id), ['tv-1']);
 });

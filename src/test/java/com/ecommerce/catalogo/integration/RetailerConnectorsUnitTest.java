@@ -26,6 +26,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.zip.GZIPOutputStream;
 
@@ -682,7 +683,17 @@ class RetailerConnectorsUnitTest {
         cfg.setPartnerTag("achoupromo0f-20");
 
         AmazonConnector connector = new AmazonConnector(
-                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper);
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper) {
+            @Override
+            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems) {
+                return List.of();
+            }
+
+            @Override
+            protected Optional<LiveAmazonSnapshot> fetchLiveSnapshot(String canonicalUrl, Instant fetchedAt) {
+                return Optional.empty();
+            }
+        };
 
         assertThat(connector.getEffectivePartnerTag()).isEqualTo("achoupromo0f-20");
         assertThat(connector.extractAsin("B09V3KXJPB")).contains("B09V3KXJPB");
@@ -752,7 +763,17 @@ class RetailerConnectorsUnitTest {
         cfg.setPartnerTag("achoupromo0f-20");
 
         AmazonConnector connector = new AmazonConnector(
-                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper);
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper) {
+            @Override
+            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems) {
+                return List.of();
+            }
+
+            @Override
+            protected Optional<LiveAmazonSnapshot> fetchLiveSnapshot(String canonicalUrl, Instant fetchedAt) {
+                return Optional.empty();
+            }
+        };
 
         assertThat(connector.hasRealCredentials()).isTrue();
         assertThat(connector.hasCreatorsApiCredentials()).isFalse();
@@ -1039,6 +1060,87 @@ class RetailerConnectorsUnitTest {
         assertThat(AmazonConnector.extractCouponFromHtml("<html><div>Oferta normal</div></html>", fixedClock.instant())).isNull();
         // HTML com CAPTCHA -> aborta e retorna null
         assertThat(AmazonConnector.extractCouponFromHtml("<html>validateCaptcha Use o cupom FAKE10</html>", fixedClock.instant())).isNull();
+    }
+
+    @Test
+    void amazonSiteStripeCatalogoExpandidoEBuscaPublicaComGuardAntiBot() {
+        IntegrationProperties.Amazon cfg = properties.getRetailers().getAmazon();
+        cfg.setEnabled(true);
+        cfg.setSandboxMode(false);
+        cfg.setCredentialId("");
+        cfg.setCredentialSecret("");
+        cfg.setPartnerTag("achoupromo0f-20");
+
+        AmazonConnector connector = new AmazonConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper) {
+            @Override
+            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems) {
+                return List.of();
+            }
+
+            @Override
+            protected Optional<LiveAmazonSnapshot> fetchLiveSnapshot(String canonicalUrl, Instant fetchedAt) {
+                return Optional.empty();
+            }
+        };
+
+        List<UnifiedOffer> allCatalog = connector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 50));
+        assertThat(allCatalog.size()).isGreaterThanOrEqualTo(45);
+        assertThat(allCatalog).allSatisfy(offer -> {
+            assertThat(offer.urlAffiliate()).startsWith("https://www.amazon.com.br/dp/")
+                    .contains("tag=achoupromo0f-20");
+            assertThat(offer.imageUrl()).startsWith("https://");
+        });
+
+        List<UnifiedOffer> airFryers = connector.search(
+                new SearchCriteria("airfyers", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 50));
+        assertThat(airFryers.size()).isGreaterThanOrEqualTo(4);
+
+        List<UnifiedOffer> mouses = connector.search(
+                new SearchCriteria("mouse", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 50));
+        assertThat(mouses.size()).isGreaterThanOrEqualTo(4);
+
+        List<UnifiedOffer> mousepads = connector.search(
+                new SearchCriteria("mousepad", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 50));
+        assertThat(mousepads.size()).isGreaterThanOrEqualTo(3);
+
+        List<UnifiedOffer> tvs = connector.search(
+                new SearchCriteria("tv", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 50));
+        assertThat(tvs.size()).isGreaterThanOrEqualTo(4);
+
+        String searchHtml = """
+                <html><body>
+                  <div data-asin="B0VALID123"><div data-component-type="s-search-result">
+                    <img class="s-image" src="https://m.media-amazon.com/images/I/51demo._AC_UL320_.jpg" alt="Air Fryer Digital Mondial 5L Preto">
+                    <h2><span>Air Fryer Digital Mondial 5L Preto</span></h2>
+                    <span class="a-price"><span class="a-price-whole">299<span class="a-price-decimal">,</span></span><span class="a-price-fraction">90</span></span>
+                    <span class="a-price a-text-price" data-a-strike="true"><span class="a-offscreen">R$&nbsp;499,90</span></span>
+                    <span>4,8 de 5 estrelas</span><a aria-label="1.250 classificações"></a>
+                    <div>Entrega GRÁTIS</div>
+                    <div>Use o cupom AIR20 para ganhar 10%</div>
+                  </div></div>
+                  <div data-asin="B0PARCELA9"><div data-component-type="s-search-result">
+                    <img class="s-image" src="https://m.media-amazon.com/images/I/51parcela._AC_UL320_.jpg" alt="Mouse Gamer XYZ">
+                    <h2><span>Mouse Gamer XYZ</span></h2>
+                    <span class="a-price"><span class="a-price-whole">240<span class="a-price-decimal">,</span></span><span class="a-price-fraction">00</span></span>
+                    <span class="a-price a-text-price"><span class="a-offscreen">R$ 40,00</span></span>
+                    <span>4,8 de 5 estrelas</span><a aria-label="500 classificações"></a>
+                  </div></div>
+                </body></html>
+                """;
+        List<UnifiedOffer> parsed = connector.parsePublicSearchResults(searchHtml, fixedClock.instant());
+        assertThat(parsed).hasSize(1);
+        UnifiedOffer liveItem = parsed.get(0);
+        assertThat(liveItem.externalId()).isEqualTo("B0VALID123");
+        assertThat(liveItem.urlAffiliate()).isEqualTo("https://www.amazon.com.br/dp/B0VALID123?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR");
+        assertThat(liveItem.imageUrl()).isEqualTo("https://m.media-amazon.com/images/I/51demo._AC_UL640_QL65_.jpg");
+        assertThat(liveItem.pricing().currentPrice()).isEqualByComparingTo("299.90");
+        assertThat(liveItem.pricing().originalPrice()).isEqualByComparingTo("499.90");
+        assertThat(liveItem.coupon()).isNotNull();
+        assertThat(liveItem.coupon().code()).isEqualTo("AIR20");
+        assertThat(liveItem.shipping().freeShipping()).isTrue();
+        assertThat(connector.parsePublicSearchResults("<html>validateCaptcha</html>", fixedClock.instant())).isEmpty();
     }
 }
 

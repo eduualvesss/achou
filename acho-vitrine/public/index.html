@@ -26,11 +26,12 @@
 <header class="site-header" id="siteHeader">
   <div class="nav wrap">
     <a class="brand" href="/"><img src="/images/logo.svg?v=2" alt="Achô — ofertas e promoções" width="172" height="68"></a>
-    <label class="search">
+    <form id="searchForm" class="search" role="search">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" type="search" placeholder="O que você quer achar hoje?" aria-label="Buscar ofertas" autocomplete="off" enterkeyhint="search">
+      <input id="q" type="search" placeholder="Buscar produtos: air fryer, mouse, mousepad, TV..." aria-label="Buscar ofertas por produto" autocomplete="off" enterkeyhint="search">
       <kbd aria-hidden="true">/</kbd>
-    </label>
+      <button id="searchSubmit" class="search-submit" type="submit">Buscar</button>
+    </form>
     <button id="saved" class="saved-btn" type="button" aria-pressed="false">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
       <span class="saved-label">Salvos</span> <span id="count" class="count">0</span>
@@ -117,6 +118,11 @@
     <div id="amazonShortcuts" class="amazon-shortcuts" aria-label="Atalhos Amazon SiteStripe"></div>
   </section>
 
+  <section class="quick-search-bar" aria-label="Buscas populares de produtos">
+    <span class="quick-search-label">Buscar produto:</span>
+    <div id="quickSearches" class="quick-searches"></div>
+  </section>
+
   <nav class="category-bar" id="categories" aria-label="Categorias">
     <span class="sk sk-chip"></span><span class="sk sk-chip"></span><span class="sk sk-chip"></span><span class="sk sk-chip"></span><span class="sk sk-chip"></span>
   </nav>
@@ -158,6 +164,7 @@
         <button id="hot" class="chip chip-hot" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4 0-7-2.7-7-6.5 0-3.4 2.5-5.3 3.5-8.5 1.6 1.4 2.4 3 2.5 4.5C12.5 9 13.5 6.5 13 3c3.5 2.3 6 6.3 6 11 0 4-3 7-7 7z"/></svg> Só ofertas quentes</button>
         <button id="onlyWithCoupon" class="chip chip-toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V6h18v3a3 3 0 0 0 0 6v3H3v-3a3 3 0 0 0 0-6z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg> Só com cupom</button>
         <button id="onlyFreeShipping" class="chip chip-toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg> Frete grátis</button>
+        <button id="searchLiveBtn" class="chip chip-search-live" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Buscar nas lojas</span></button>
         <div id="active" class="active-filters" aria-label="Filtros ativos"></div>
       </div>
       <div id="cards" class="cards" aria-busy="true">

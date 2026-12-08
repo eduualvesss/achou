@@ -15,6 +15,7 @@ import {
   classifyAmazonInput,
   extractAmazonAsin,
   isAmazonMobileShortLink,
+  normalizeStoreSearchTerm,
   safeLink,
 } from './public/domain.js';
 
@@ -254,6 +255,8 @@ async function offers({forceFresh = false, searchParams = null} = {}) {
 let collectInflight = null;
 let lastCollectAt = 0;
 let lastCollectionSummary = null;
+const searchInflightByTerm = new Map();
+const lastSearchByTerm = new Map();
 
 function summarizeCollection(payload, durationMs) {
   const statuses = Array.isArray(payload?.storeStatuses) ? payload.storeStatuses : [];
@@ -282,7 +285,65 @@ async function runCollect({termo = '', force = false} = {}) {
     const current = await offers();
     return {status: current.status, body: {...current.body, skipped: true}};
   }
-  const effectiveCooldown = (force || termo) ? Math.min(collectCooldownMs, 15000) : collectCooldownMs;
+
+  const rawTerm = String(termo || '').trim().slice(0, 80);
+  const normalizedTerm = rawTerm ? normalizeStoreSearchTerm(rawTerm) : '';
+
+  if (normalizedTerm) {
+    if (lastSearchByTerm.size > 200) lastSearchByTerm.clear();
+    const termCooldown = Math.min(collectCooldownMs, 10000);
+    const prevAt = lastSearchByTerm.get(normalizedTerm) || 0;
+    if (!searchInflightByTerm.has(normalizedTerm) && prevAt && Date.now() - prevAt < termCooldown) {
+      const current = await offers();
+      return {status: current.status, body: {...current.body, searchTerm: normalizedTerm, cooldown: true, collection: lastCollectionSummary}};
+    }
+    const existing = searchInflightByTerm.get(normalizedTerm);
+    if (existing) return existing;
+
+    const searchPromise = (async () => {
+      const startedAt = Date.now();
+      try {
+        const target = new URL(searchCollectUrl);
+        target.searchParams.set('termo', normalizedTerm);
+        target.searchParams.set('forcarAtualizacao', 'true');
+        const headers = {Accept: 'application/json'};
+        if (searchApiKey) headers['X-Internal-Api-Key'] = searchApiKey;
+        const res = await fetchWithRetry(
+          target.href,
+          () => ({method: 'POST', headers, signal: AbortSignal.timeout(collectTimeoutMs)}),
+          1,
+        );
+        if (!res.ok) throw Error('search HTTP ' + res.status);
+        const payload = await res.json().catch(() => ({}));
+        const summary = summarizeCollection(payload, Date.now() - startedAt);
+        lastCollectionSummary = summary;
+        console.info('Achô: busca ao vivo concluída —', JSON.stringify({
+          termo: normalizedTerm,
+          collected: summary.collected,
+          approved: summary.approved,
+          rejected: summary.rejected,
+          storesOk: summary.storesOk,
+        }));
+        lastSearchByTerm.set(normalizedTerm, Date.now());
+        cache = null;
+        const latest = await offers({forceFresh: true});
+        return {status: latest.status, body: {...latest.body, searchTerm: normalizedTerm, collection: summary}};
+      } catch (error) {
+        console.error(`Achô: falha na busca ao vivo (${normalizedTerm}) —`, error.message);
+        const current = await offers();
+        if (current.status === 200) {
+          return {status: 200, body: {...current.body, searchTerm: normalizedTerm, collectError: error.message, collection: lastCollectionSummary}};
+        }
+        return {status: 502, body: {error: 'Não foi possível buscar produtos nas lojas no momento'}};
+      } finally {
+        searchInflightByTerm.delete(normalizedTerm);
+      }
+    })();
+    searchInflightByTerm.set(normalizedTerm, searchPromise);
+    return searchPromise;
+  }
+
+  const effectiveCooldown = force ? Math.min(collectCooldownMs, 15000) : collectCooldownMs;
   if (!collectInflight && lastCollectAt && Date.now() - lastCollectAt < effectiveCooldown) {
     const current = await offers();
     return {status: current.status, body: {...current.body, cooldown: true, collection: lastCollectionSummary}};
@@ -292,7 +353,6 @@ async function runCollect({termo = '', force = false} = {}) {
     const startedAt = Date.now();
     try {
       const target = new URL(searchCollectUrl);
-      if (termo) target.searchParams.set('termo', termo);
       if (force) target.searchParams.set('forcarAtualizacao', 'true');
       const headers = {Accept: 'application/json'};
       if (searchApiKey) headers['X-Internal-Api-Key'] = searchApiKey;
@@ -426,7 +486,7 @@ async function resolveAmazonGoRedirect(searchParams) {
 }
 
 const RATE_WINDOW_MS = 60_000;
-const COLLECT_RATE_MAX = Math.max(1, Number(process.env.COLLECT_RATE_MAX ?? 15));
+const COLLECT_RATE_MAX = Math.max(1, Number(process.env.COLLECT_RATE_MAX ?? 25));
 const LINK_RATE_MAX = Math.max(5, Number(process.env.LINK_RATE_MAX ?? 40));
 
 function createRateLimiter(maxPerWindow) {

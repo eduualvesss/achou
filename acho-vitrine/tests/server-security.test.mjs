@@ -199,3 +199,66 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     mockApi.close();
   }
 });
+
+test('POST /api/collect?termo normaliza variacoes e isola cooldown por termo', async () => {
+  const collectCalls = [];
+  const mockApi = http.createServer((req, res) => {
+    if (req.url.startsWith('/ofertas/coletar-e-filtrar')) {
+      collectCalls.push(req.url);
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      return res.end(JSON.stringify({totalReturned: 1, storeStatuses: [], filterDispatch: {status: 'SENT', approvedCount: 1, rejectedCount: 0}}));
+    }
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({content: []}));
+  });
+
+  const apiPort = await listenEphemeral(mockApi);
+  const vitrinePort = apiPort + 1001;
+  const proc = spawn(process.execPath, ['server.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(vitrinePort),
+      API_URL: `http://127.0.0.1:${apiPort}/api/v1/filter/offers`,
+      SEARCH_API_URL: `http://127.0.0.1:${apiPort}/ofertas/coletar-e-filtrar`,
+      COLLECT_COOLDOWN_MS: '60000',
+      COLLECT_RATE_MAX: '10',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout starting server.mjs')), 5000);
+      proc.stdout.on('data', chunk => {
+        if (String(chunk).includes('Achô:')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      proc.on('exit', code => {
+        clearTimeout(timer);
+        reject(new Error('server.mjs saiu com codigo ' + code));
+      });
+    });
+
+    const r1 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect?force=1`, {method: 'POST'});
+    assert.equal(r1.status, 200);
+    const r2 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect?termo=airfyers&force=1`, {method: 'POST'});
+    assert.equal(r2.status, 200);
+    const r2Json = await r2.json();
+    assert.equal(r2Json.searchTerm, 'air fryer');
+    assert.equal(r2Json.cooldown, undefined);
+
+    const r3 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect?termo=mousepad&force=1`, {method: 'POST'});
+    assert.equal(r3.status, 200);
+    const r3Json = await r3.json();
+    assert.equal(r3Json.searchTerm, 'mousepad');
+    assert.equal(collectCalls.length, 3);
+    assert.match(collectCalls[1], /termo=air\+fryer|termo=air%20fryer/);
+    assert.match(collectCalls[2], /termo=mousepad/);
+  } finally {
+    proc.kill();
+    mockApi.close();
+  }
+});

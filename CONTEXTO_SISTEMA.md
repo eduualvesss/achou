@@ -72,6 +72,7 @@ Dividida em **dois domínios** no mesmo serviço:
    - **Regras de Coleta, Deduplicação e Guard Amazon SiteStripe:**
      - `BuscaOfertaController` usa `limite` padrão `50` (máx. `100`) e `OfferSearchOrchestratorService` despacha até `500` ofertas em `forceRefresh` (com chunking seguro ≤ 200 por requisição HTTP em `FilterServiceClient`).
      - `OfferDeduplicator` deduplica intra-loja por `(retailer, externalId, sha256(urlAffiliate))` e cross-store apenas por EAN/GTIN verificado (`EAN-...`), nunca descartando ofertas legítimas com mesmo título e `externalId` distinto.
+     - **Amazon SiteStripe & Busca Pública (`AmazonConnector` + `amazon-sitestripe-catalog.json`):** catálogo curado com 50 ofertas reais verificadas + busca pública controlada em `amazon.com.br/s?k=...` (gzip, 4s timeout, abort imediato em CAPTCHA/anti-bot), sempre com `RETAILER_AMAZON_PARTNER_TAG` validada por `FilterServiceClient`; em `forceRefresh=true`, `OfferSearchOrchestratorService` intercala ofertas por loja em *round-robin* até o teto de `500` itens.
      - **Invariante Amazon SiteStripe:** `FilterServiceClient` aplica guard obrigatório antes do envio à `api-filtros` — toda oferta `AMAZON` precisa ter `urlAffiliate` válida com a tag configurada em `RETAILER_AMAZON_PARTNER_TAG`; quando inválida, reconstrói via `AmazonConnector` ou exclui do lote logando `X-Correlation-Id`.
      - **Cupons Amazon:** extraídos via Creators API (`Offers.Listings.Promotions`), parsing controlado do HTML no `fetchLiveSnapshot` (abortando em CAPTCHA/anti-bot, fallback `null`) ou payload SiteStripe manual.
      - `GET /ofertas/busca` — Busca agregada (opcionalmente envia para filtro com `enviarParaFiltro=true`).
@@ -135,8 +136,8 @@ Servidor Node.js ES Modules que atua simultaneamente como servidor de arquivos e
     - `GET /api/amazon/go` e `POST /api/amazon/sitestripe-link`:
       - Toda geração de links Amazon SiteStripe (`src/amazon.mjs`) ocorre exclusivamente no servidor usando `RETAILER_AMAZON_PARTNER_TAG` (que **nunca** é exposta em `/api/offers`, `/health` ou `public/`).
    - `POST /api/collect`:
-     - Protegido por rate limit por IP (`COLLECT_RATE_MAX`, padrão `15`/min) e cooldown de servidor (`COLLECT_COOLDOWN_MS`), além de coalescência de requisições concorrentes (`collectInflight`).
-     - Chama `POST /ofertas/coletar-e-filtrar` na `api-busca`, invalida o cache e retorna as ofertas atualizadas junto com o resumo (`collection`: coletadas, aprovadas, rejeitadas, status por loja, duração).
+     - Protegido por rate limit por IP (`COLLECT_RATE_MAX`, padrão `25`/min) e cooldown de servidor (`COLLECT_COOLDOWN_MS`), além de coalescência de requisições concorrentes (`collectInflight`).
+     - Quando recebe `?termo=...` (busca explícita de produto), normaliza variações comuns (`airfyers` → `air fryer`, `mouse pads` → `mousepad`, `tvs` → `smart tv`), usa fila e cooldown isolados por termo (não bloqueados pela coleta geral em segundo plano), aciona `POST /ofertas/coletar-e-filtrar` na `api-busca`, invalida o cache e retorna as ofertas atualizadas junto com o resumo (`collection`).
    - `POST /api/amazon/sitestripe-link`:
      - Rate limit por IP (`LINK_RATE_MAX`, padrão `40`/min).
      - Aceita termo, ASIN ou URL HTTPS da Amazon Brasil (`amazon.com.br`, `www.amazon.com.br`, `amzn.to`, `a.co`), expande links curtos `a.co` com validação de hosts permitidos e retorna URL afiliada (`tag` configurada) + texto/link de compartilhamento WhatsApp.

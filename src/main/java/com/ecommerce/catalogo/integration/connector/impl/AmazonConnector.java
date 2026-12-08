@@ -19,6 +19,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -36,6 +37,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
 
 /**
  * Conector Oficial Amazon Brasil — Amazon Creators API (OAuth 2.0 Bearer Token,
@@ -75,6 +77,29 @@ public class AmazonConnector extends AbstractRetailerConnector {
     private static final BigDecimal MIN_VALID_DISCOUNT_PCT = new BigDecimal("15.00");
     private static final BigDecimal MAX_VALID_DISCOUNT_PCT = new BigDecimal("90.00");
     private static final BigDecimal MIN_LIVE_PRICE = new BigDecimal("10.00");
+    private static final BigDecimal MIN_PUBLIC_SEARCH_PRICE = new BigDecimal("20.00");
+    private static final BigDecimal MIN_PUBLIC_SEARCH_RATING = new BigDecimal("4.2");
+    private static final int MIN_PUBLIC_SEARCH_REVIEWS = 5;
+    private static final Pattern SEARCH_RESULT_ASIN_PATTERN = Pattern.compile("data-asin=\"(B0[A-Z0-9]{8})\"");
+    private static final Pattern SEARCH_H2_PATTERN = Pattern.compile("(?is)<h2[^>]*>([\\s\\S]*?)</h2>");
+    private static final Pattern SEARCH_IMG_SRC_PATTERN = Pattern.compile(
+            "(?is)class=\"[^\"]*s-image[^\"]*\"[^>]*src=\"(https://m\\.media-amazon\\.com/images/I/[^\"]+)\"");
+    private static final Pattern SEARCH_IMG_ALT_PATTERN = Pattern.compile(
+            "(?is)class=\"[^\"]*s-image[^\"]*\"[^>]*alt=\"([^\"]+)\"");
+    private static final Pattern SEARCH_CARD_PRICE_PATTERN = Pattern.compile(
+            "(?is)class=\"a-price\"[^>]*>[\\s\\S]{0,220}?a-price-whole\">([0-9.]+)<[\\s\\S]{0,120}?a-price-fraction\">([0-9]{2})<");
+    private static final Pattern SEARCH_CARD_PRICE_FALLBACK_PATTERN = Pattern.compile(
+            "(?is)a-price-whole\">([0-9.]+)<[\\s\\S]{0,120}?a-price-fraction\">([0-9]{2})<");
+    private static final Pattern SEARCH_CARD_STRIKE_BASIS_PATTERN = Pattern.compile(
+            "(?is)a-text-price[^>]*data-a-strike=\"true\"[^>]*><span[^>]*class=\"a-offscreen\"[^>]*>R\\$(?:&nbsp;|\\s|\\u00A0)*([0-9]{1,3}(?:\\.[0-9]{3})*,[0-9]{2})<");
+    private static final Pattern SEARCH_CARD_TEXT_BASIS_PATTERN = Pattern.compile(
+            "(?is)a-text-price[^>]*><span[^>]*class=\"a-offscreen\"[^>]*>R\\$(?:&nbsp;|\\s|\\u00A0)*([0-9]{1,3}(?:\\.[0-9]{3})*,[0-9]{2})<");
+    private static final Pattern SEARCH_CARD_RATING_PATTERN = Pattern.compile(
+            "(?is)([0-5],[0-9])\\s+de\\s+5\\s+estrelas");
+    private static final Pattern SEARCH_CARD_REVIEWS_PATTERN = Pattern.compile(
+            "(?is)aria-label=\"([0-9.]+)\\s+classifica");
+    private static final Pattern NUMERIC_HEX_ENTITY_PATTERN = Pattern.compile("(?i)&#x([0-9a-f]+);");
+    private static final Pattern NUMERIC_DEC_ENTITY_PATTERN = Pattern.compile("&#(\\d+);");
     private static final Pattern HTML_PROMO_CODE_PATTERN = Pattern.compile(
             "(?i)(?:c[oó]digo\\s+promocional|use\\s+o\\s+cupom|cupom)\\s*[:\\-]?\\s*([A-Z0-9]{4,20})\\b");
     private static final Pattern HTML_VPC_COUPON_PATTERN = Pattern.compile(
@@ -233,27 +258,378 @@ public class AmazonConnector extends AbstractRetailerConnector {
     }
 
     protected List<UnifiedOffer> executeSiteStripeCatalogSearch(SearchCriteria criteria) {
-        String kw = normalizeKeyword(criteria.keyword());
         int limit = Math.max(1, Math.min(50, criteria.limit()));
-        List<AmazonSiteStripeOfferRequest> matched = new ArrayList<>();
-        for (AmazonSiteStripeOfferRequest item : loadSiteStripeCatalog()) {
-            if (!kw.isEmpty()) {
-                String haystack = normalizeKeyword(item.title() + " " + (item.category() == null ? "" : item.category()));
-                if (!haystack.contains(kw)) {
-                    continue;
+        String rawKeyword = criteria.keyword() == null ? "" : criteria.keyword();
+        String normalizedQuery = normalizeSearchQuery(rawKeyword);
+        Map<String, UnifiedOffer> merged = new LinkedHashMap<>();
+
+        if (!normalizedQuery.isEmpty()) {
+            for (UnifiedOffer liveOffer : searchPublicSiteStripe(normalizedQuery, limit)) {
+                merged.putIfAbsent(liveOffer.externalId(), liveOffer);
+                if (merged.size() >= limit) {
+                    return List.copyOf(merged.values());
                 }
             }
-            matched.add(item);
-            if (matched.size() >= limit) {
-                break;
+            List<AmazonSiteStripeOfferRequest> matched = new ArrayList<>();
+            for (AmazonSiteStripeOfferRequest item : loadSiteStripeCatalog()) {
+                if (matchesSiteStripeCatalogItem(item, normalizedQuery)) {
+                    matched.add(item);
+                }
+            }
+            refreshLiveSnapshotsWithinBudget(matched);
+            for (AmazonSiteStripeOfferRequest item : matched) {
+                UnifiedOffer offer = buildSiteStripeOffer(item);
+                merged.putIfAbsent(offer.externalId(), offer);
+                if (merged.size() >= limit) {
+                    break;
+                }
+            }
+            return List.copyOf(merged.values());
+        }
+
+        List<AmazonSiteStripeOfferRequest> catalog = loadSiteStripeCatalog();
+        List<AmazonSiteStripeOfferRequest> slice = catalog.subList(0, Math.min(limit, catalog.size()));
+        refreshLiveSnapshotsWithinBudget(slice);
+        for (AmazonSiteStripeOfferRequest item : slice) {
+            UnifiedOffer offer = buildSiteStripeOffer(item);
+            merged.putIfAbsent(offer.externalId(), offer);
+        }
+        if (merged.size() < limit) {
+            for (UnifiedOffer extra : searchPublicSiteStripe("ofertas", limit - merged.size())) {
+                merged.putIfAbsent(extra.externalId(), extra);
+                if (merged.size() >= limit) {
+                    break;
+                }
             }
         }
-        refreshLiveSnapshotsWithinBudget(matched);
-        List<UnifiedOffer> results = new ArrayList<>(matched.size());
-        for (AmazonSiteStripeOfferRequest item : matched) {
-            results.add(buildSiteStripeOffer(item));
+        return List.copyOf(merged.values());
+    }
+
+    /**
+     * Consulta pública controlada em amazon.com.br/s?k=... (gzip, 4s timeout),
+     * abortando imediatamente em CAPTCHA/anti-bot sem tentar burlar proteção.
+     */
+    protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems) {
+        if (!notBlank(query) || maxItems <= 0) {
+            return List.of();
         }
-        return results;
+        try {
+            String searchUrl = "https://www.amazon.com.br/s?k="
+                    + URLEncoder.encode(query.trim(), StandardCharsets.UTF_8);
+            HttpRequest request = HttpRequest.newBuilder(URI.create(searchUrl))
+                    .timeout(Duration.ofMillis(4000))
+                    .header("User-Agent", "Mozilla/5.0 (compatible; AchoCatalogoBot/1.0)")
+                    .header("Accept-Language", "pt-BR,pt;q=0.9")
+                    .header("Accept-Encoding", "gzip")
+                    .GET()
+                    .build();
+            HttpResponse<InputStream> response = IMAGE_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            if (response.statusCode() != 200) {
+                return List.of();
+            }
+            String html = readHttpHtmlBody(response, 655_360);
+            List<UnifiedOffer> parsed = parsePublicSearchResults(html, clock.instant());
+            if (parsed.size() > maxItems) {
+                return parsed.subList(0, maxItems);
+            }
+            return parsed;
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
+    public List<UnifiedOffer> parsePublicSearchResults(String html, Instant fetchedAt) {
+        if (html == null || html.isBlank() || containsAntiBotGate(html)) {
+            return List.of();
+        }
+        String[] parts = html.split("data-component-type=\"s-search-result\"");
+        if (parts.length <= 1) {
+            return List.of();
+        }
+        Instant now = fetchedAt != null ? fetchedAt : clock.instant();
+        Instant expiresAt = now.plusSeconds(24 * 3600L);
+        List<UnifiedOffer> out = new ArrayList<>();
+        Set<String> seenAsins = new HashSet<>();
+
+        for (int i = 1; i < parts.length; i++) {
+            String prev = parts[i - 1];
+            String card = parts[i];
+            int nextSplit = card.indexOf("data-component-type=\"s-search-result\"");
+            if (nextSplit > 0) {
+                card = card.substring(0, nextSplit);
+            }
+
+            String asin = extractLastAsin(prev);
+            if (asin == null || !seenAsins.add(asin)) {
+                continue;
+            }
+
+            String title = extractSearchCardTitle(card);
+            if (title == null || title.length() < 8 || title.endsWith("...")) {
+                continue;
+            }
+
+            String imageUrl = extractSearchCardImage(card);
+            if (imageUrl == null) {
+                continue;
+            }
+
+            BigDecimal currentPrice = extractSearchCardCurrentPrice(card);
+            BigDecimal originalPrice = extractSearchCardBasisPrice(card);
+            if (currentPrice == null || originalPrice == null
+                    || currentPrice.compareTo(MIN_PUBLIC_SEARCH_PRICE) < 0
+                    || originalPrice.compareTo(currentPrice) <= 0) {
+                continue;
+            }
+            BigDecimal discountPct = originalPrice.subtract(currentPrice)
+                    .multiply(ONE_HUNDRED)
+                    .divide(originalPrice, 2, RoundingMode.HALF_UP);
+            if (discountPct.compareTo(MIN_VALID_DISCOUNT_PCT) < 0 || discountPct.compareTo(MAX_VALID_DISCOUNT_PCT) > 0) {
+                continue;
+            }
+
+            BigDecimal ratingVal = extractSearchCardRating(card);
+            Integer reviewsVal = extractSearchCardReviews(card);
+            if (ratingVal == null || ratingVal.compareTo(MIN_PUBLIC_SEARCH_RATING) < 0
+                    || reviewsVal == null || reviewsVal < MIN_PUBLIC_SEARCH_REVIEWS) {
+                continue;
+            }
+
+            String canonicalUrl = "https://www.amazon.com.br/dp/" + asin;
+            String urlAffiliate = buildAffiliateUrl(canonicalUrl, null);
+            UnifiedOffer.Pricing pricing = normalizer.buildPricing(
+                    currentPrice, originalPrice, "BRL", null, null, false);
+            UnifiedOffer.Coupon coupon = extractCouponFromHtml(card, expiresAt);
+            String category = CategoryTaxonomy.resolve(null, title, CategoryTaxonomy.OUTROS);
+            String lowerCard = card.toLowerCase(Locale.ROOT);
+            boolean freeShipping = lowerCard.contains("entrega grátis")
+                    || lowerCard.contains("entrega gratis")
+                    || lowerCard.contains("frete grátis")
+                    || lowerCard.contains("frete gratis")
+                    || lowerCard.contains("a-icon-prime");
+            String skuCanonical = deduplicator.computeCanonicalSku(null, title);
+            String contentHash = normalizer.computeContentHash(
+                    RetailerId.AMAZON, asin, pricing.currentPrice(),
+                    coupon != null ? coupon.code() : null, true);
+
+            out.add(new UnifiedOffer(
+                    UUID.randomUUID().toString(),
+                    RetailerId.AMAZON,
+                    "AMAZON_SITESTRIPE",
+                    DataSourceMode.REAL,
+                    asin,
+                    null,
+                    skuCanonical,
+                    title,
+                    canonicalUrl,
+                    urlAffiliate,
+                    imageUrl,
+                    pricing,
+                    coupon,
+                    new UnifiedOffer.Category(null, category),
+                    new UnifiedOffer.Rating(ratingVal, reviewsVal, null),
+                    new UnifiedOffer.Seller("AMAZON_BR", "Amazon.com.br", true, "PRIME"),
+                    new UnifiedOffer.Shipping(
+                            freeShipping,
+                            freeShipping ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : null,
+                            "FBA_PRIME"
+                    ),
+                    new UnifiedOffer.Stock(true, null),
+                    new UnifiedOffer.Timestamps(now, expiresAt),
+                    contentHash
+            ));
+        }
+        return out;
+    }
+
+    private static String extractLastAsin(String prefix) {
+        if (prefix == null || prefix.isEmpty()) {
+            return null;
+        }
+        int start = Math.max(0, prefix.length() - 900);
+        Matcher m = SEARCH_RESULT_ASIN_PATTERN.matcher(prefix.substring(start));
+        String found = null;
+        while (m.find()) {
+            found = m.group(1).toUpperCase(Locale.ROOT);
+        }
+        return found;
+    }
+
+    private static String extractSearchCardTitle(String card) {
+        String h2Title = null;
+        Matcher h2 = SEARCH_H2_PATTERN.matcher(card);
+        if (h2.find()) {
+            String stripped = decodeHtmlEntities(h2.group(1).replaceAll("<[^>]+>", " "));
+            if (!stripped.isBlank()) {
+                h2Title = stripped;
+            }
+        }
+        String altTitle = null;
+        Matcher alt = SEARCH_IMG_ALT_PATTERN.matcher(card);
+        if (alt.find()) {
+            String clean = decodeHtmlEntities(alt.group(1));
+            if (!clean.isBlank()) {
+                altTitle = clean;
+            }
+        }
+        if (h2Title != null && !h2Title.endsWith("...")) {
+            return (altTitle != null && !altTitle.endsWith("...") && altTitle.length() > h2Title.length())
+                    ? altTitle
+                    : h2Title;
+        }
+        if (altTitle != null && !altTitle.endsWith("...")) {
+            return altTitle;
+        }
+        return h2Title != null ? h2Title : altTitle;
+    }
+
+    private static String extractSearchCardImage(String card) {
+        Matcher m = SEARCH_IMG_SRC_PATTERN.matcher(card);
+        if (!m.find()) {
+            return null;
+        }
+        String candidate = m.group(1).trim().replace("&amp;", "&")
+                .replace("_AC_UL320_.", "_AC_UL640_QL65_.");
+        return isSafeAmazonImageUrl(candidate) ? candidate : null;
+    }
+
+    private static BigDecimal extractSearchCardCurrentPrice(String card) {
+        Matcher m = SEARCH_CARD_PRICE_PATTERN.matcher(card);
+        if (!m.find()) {
+            m = SEARCH_CARD_PRICE_FALLBACK_PATTERN.matcher(card);
+            if (!m.find()) {
+                return null;
+            }
+        }
+        return parseDecimalOrNull(m.group(1) + "," + m.group(2));
+    }
+
+    private static BigDecimal extractSearchCardBasisPrice(String card) {
+        Matcher strike = SEARCH_CARD_STRIKE_BASIS_PATTERN.matcher(card);
+        if (strike.find()) {
+            return parseDecimalOrNull(strike.group(1));
+        }
+        Matcher fallback = SEARCH_CARD_TEXT_BASIS_PATTERN.matcher(card);
+        if (fallback.find()) {
+            return parseDecimalOrNull(fallback.group(1));
+        }
+        return null;
+    }
+
+    private static BigDecimal extractSearchCardRating(String card) {
+        Matcher m = SEARCH_CARD_RATING_PATTERN.matcher(card);
+        if (!m.find()) {
+            return null;
+        }
+        return parseDecimalOrNull(m.group(1));
+    }
+
+    private static Integer extractSearchCardReviews(String card) {
+        Matcher m = SEARCH_CARD_REVIEWS_PATTERN.matcher(card);
+        if (!m.find()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(m.group(1).replace(".", "").trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    static String decodeHtmlEntities(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        String s = raw.replace("&quot;", "\"")
+                .replace("&apos;", "'")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&nbsp;", " ");
+        Matcher hex = NUMERIC_HEX_ENTITY_PATTERN.matcher(s);
+        StringBuilder hexOut = new StringBuilder();
+        while (hex.find()) {
+            try {
+                int cp = Integer.parseInt(hex.group(1), 16);
+                hex.appendReplacement(hexOut, Matcher.quoteReplacement(new String(Character.toChars(cp))));
+            } catch (Exception ex) {
+                hex.appendReplacement(hexOut, "");
+            }
+        }
+        hex.appendTail(hexOut);
+        Matcher dec = NUMERIC_DEC_ENTITY_PATTERN.matcher(hexOut.toString());
+        StringBuilder decOut = new StringBuilder();
+        while (dec.find()) {
+            try {
+                int cp = Integer.parseInt(dec.group(1));
+                dec.appendReplacement(decOut, Matcher.quoteReplacement(new String(Character.toChars(cp))));
+            } catch (Exception ex) {
+                dec.appendReplacement(decOut, "");
+            }
+        }
+        dec.appendTail(decOut);
+        return decOut.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    static String normalizeSearchQuery(String raw) {
+        String norm = normalizeKeyword(raw).replaceAll("\\s+", " ");
+        if (norm.isEmpty()) {
+            return "";
+        }
+        norm = norm.replaceAll("\\bair\\s*f[ry]e[iy]?r?s?\\b", "air fryer")
+                .replaceAll("\\bairfryers?\\b", "air fryer")
+                .replaceAll("\\bmouse\\s*pads?\\b", "mousepad")
+                .replaceAll("\\btvs\\b", "smart tv");
+        return norm.trim();
+    }
+
+    static boolean matchesSiteStripeCatalogItem(AmazonSiteStripeOfferRequest item, String normalizedQuery) {
+        if (normalizedQuery == null || normalizedQuery.isBlank()) {
+            return true;
+        }
+        String haystack = normalizeKeyword(item.title() + " " + (item.category() == null ? "" : item.category()));
+        if (haystack.contains(normalizedQuery)) {
+            return true;
+        }
+        if ("air fryer".equals(normalizedQuery)) {
+            return haystack.contains("air fryer") || haystack.contains("airfryer") || haystack.contains("fritadeira");
+        }
+        if ("mousepad".equals(normalizedQuery)) {
+            return haystack.contains("mousepad") || haystack.contains("mouse pad");
+        }
+        if ("smart tv".equals(normalizedQuery) || "tv".equals(normalizedQuery)) {
+            return haystack.matches(".*\\btv\\b.*") || haystack.contains("televisor")
+                    || haystack.contains("qled") || haystack.contains("oled");
+        }
+        String[] tokens = normalizedQuery.split("\\s+");
+        for (String token : tokens) {
+            if (token.isBlank()) {
+                continue;
+            }
+            if (!matchesCatalogToken(haystack, token)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesCatalogToken(String haystack, String token) {
+        if ("tv".equals(token)) {
+            return haystack.matches(".*\\btv\\b.*") || haystack.contains("televisor");
+        }
+        if ("mousepad".equals(token)) {
+            return haystack.contains("mousepad") || haystack.contains("mouse pad");
+        }
+        if ("airfryer".equals(token)) {
+            return haystack.contains("air fryer") || haystack.contains("airfryer") || haystack.contains("fritadeira");
+        }
+        if (haystack.contains(token)) {
+            return true;
+        }
+        if (token.length() >= 4 && token.endsWith("s")) {
+            return haystack.contains(token.substring(0, token.length() - 1));
+        }
+        return false;
     }
 
     private void refreshLiveSnapshotsWithinBudget(List<AmazonSiteStripeOfferRequest> items) {
@@ -570,19 +946,30 @@ public class AmazonConnector extends AbstractRetailerConnector {
                     .timeout(Duration.ofMillis(2500))
                     .header("User-Agent", "Mozilla/5.0 (compatible; AchoCatalogoBot/1.0)")
                     .header("Accept-Language", "pt-BR,pt;q=0.9")
+                    .header("Accept-Encoding", "gzip")
                     .GET()
                     .build();
             HttpResponse<InputStream> response = IMAGE_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() != 200) {
                 return Optional.empty();
             }
-            try (InputStream body = response.body()) {
-                byte[] chunk = body.readNBytes(393_216);
-                String html = new String(chunk, StandardCharsets.UTF_8);
-                return extractLiveSnapshotFromHtml(html, fetchedAt);
-            }
+            String html = readHttpHtmlBody(response, 393_216);
+            return extractLiveSnapshotFromHtml(html, fetchedAt);
         } catch (Exception ex) {
             return Optional.empty();
+        }
+    }
+
+    private static String readHttpHtmlBody(HttpResponse<InputStream> response, int maxBytes) throws Exception {
+        String encoding = response.headers().firstValue("Content-Encoding").orElse("").toLowerCase(Locale.ROOT);
+        try (InputStream raw = response.body()) {
+            if (encoding.contains("gzip")) {
+                byte[] compressed = raw.readNBytes(maxBytes);
+                try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
+                    return new String(gzip.readNBytes(maxBytes * 2), StandardCharsets.UTF_8);
+                }
+            }
+            return new String(raw.readNBytes(maxBytes), StandardCharsets.UTF_8);
         }
     }
 

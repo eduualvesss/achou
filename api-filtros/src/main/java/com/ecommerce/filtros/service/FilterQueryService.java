@@ -157,12 +157,26 @@ public class FilterQueryService {
                 ));
             }
             if (search != null && !search.isBlank()) {
-                String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("titulo")), pattern),
-                        cb.like(cb.lower(root.get("skuCanonico")), pattern),
-                        cb.equal(root.get("eanGtin"), search.trim())
-                ));
+                String trimmed = search.trim();
+                String[] rawTokens = trimmed.toLowerCase(Locale.ROOT).split("\\s+");
+                List<Predicate> tokenAnd = new ArrayList<>();
+                int maxTokens = Math.min(rawTokens.length, 6);
+                for (int i = 0; i < maxTokens; i++) {
+                    if (rawTokens[i].isBlank()) {
+                        continue;
+                    }
+                    String pattern = "%" + rawTokens[i] + "%";
+                    tokenAnd.add(cb.or(
+                            cb.like(cb.lower(root.get("titulo")), pattern),
+                            cb.like(cb.lower(root.get("skuCanonico")), pattern)
+                    ));
+                }
+                if (!tokenAnd.isEmpty()) {
+                    predicates.add(cb.or(
+                            cb.and(tokenAnd.toArray(Predicate[]::new)),
+                            cb.equal(root.get("eanGtin"), trimmed)
+                    ));
+                }
             }
             return cb.and(predicates.toArray(Predicate[]::new));
         };

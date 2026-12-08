@@ -93,7 +93,7 @@ public class OfferSearchOrchestratorService {
                     && (criteria.category() == null || criteria.category().isBlank())
                     && criteria.maxPriceBrl() == null;
             List<UnifiedOffer> toDispatch = forceRefresh
-                    ? finalOffers.stream().limit(500).toList()
+                    ? interleaveByRetailer(finalOffers, 500)
                     : deduplicator.filterUnseenForDispatch(finalOffers);
             dispatchOutcome = filterServiceClient.dispatchBatch(toDispatch, correlationId, isFullUnfilteredSync);
             if (!forceRefresh
@@ -214,6 +214,37 @@ public class OfferSearchOrchestratorService {
                     List.of()
             );
         }
+    }
+
+    /**
+     * Intercala ofertas por loja em round-robin para impedir que uma única loja
+     * com muitos itens ocupe todo o teto de despacho (500) deixando outras de fora.
+     */
+    static List<UnifiedOffer> interleaveByRetailer(List<UnifiedOffer> offers, int maxTotal) {
+        if (offers == null || offers.isEmpty() || maxTotal <= 0) {
+            return List.of();
+        }
+        if (offers.size() <= maxTotal) {
+            return offers;
+        }
+        Map<RetailerId, Deque<UnifiedOffer>> queues = new LinkedHashMap<>();
+        for (UnifiedOffer offer : offers) {
+            queues.computeIfAbsent(offer.retailer(), k -> new ArrayDeque<>()).addLast(offer);
+        }
+        List<UnifiedOffer> result = new ArrayList<>(maxTotal);
+        while (result.size() < maxTotal && !queues.isEmpty()) {
+            Iterator<Map.Entry<RetailerId, Deque<UnifiedOffer>>> it = queues.entrySet().iterator();
+            while (it.hasNext() && result.size() < maxTotal) {
+                Deque<UnifiedOffer> q = it.next().getValue();
+                if (!q.isEmpty()) {
+                    result.add(q.pollFirst());
+                }
+                if (q.isEmpty()) {
+                    it.remove();
+                }
+            }
+        }
+        return result;
     }
 
     private record ConnectorTaskResult(

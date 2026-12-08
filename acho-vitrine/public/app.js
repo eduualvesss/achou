@@ -1,4 +1,4 @@
-import {money,discount,filterOffers,safeLink,safeImage,risks,pitch,timeLeft,timeAgo,isShareableStore,buildOfferShareData,buildAmazonSupportShareData,classifyAmazonInput,isAmazonMobileShortLink} from './domain.js';
+import {money,discount,filterOffers,safeLink,safeImage,risks,pitch,timeLeft,timeAgo,isShareableStore,buildOfferShareData,buildAmazonSupportShareData,classifyAmazonInput,isAmazonMobileShortLink,normalizeStoreSearchTerm} from './domain.js';
 
 const $=id=>document.getElementById(id);
 const NS='http://www.w3.org/2000/svg';
@@ -17,7 +17,22 @@ const DEFAULT_AMAZON_SHORTCUTS=[
   {id:'games',label:'Games',path:'/api/amazon/go?q=playstation+nintendo+xbox'},
 ];
 
-const state={items:[],categories:new Set(),stores:new Set(),hot:false,onlyWithCoupon:false,onlyFreeShipping:false,savedOnly:false,limit:PAGE,mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,collection:null,lastCollectAt:0,amazon:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_AMAZON_SHORTCUTS},amazonTouched:false,deepLinkHandled:false,resolvedAmazonLinks:new Map(),availableStores:['Amazon']};
+const QUICK_SEARCH_PRESETS=[
+  {label:'Air Fryer',term:'Air Fryer'},
+  {label:'Mouse',term:'Mouse'},
+  {label:'Mousepad',term:'Mousepad'},
+  {label:'Smart TV',term:'Smart TV'},
+  {label:'Fone Bluetooth',term:'Fone Bluetooth'},
+  {label:'Teclado',term:'Teclado'},
+  {label:'Monitor',term:'Monitor'},
+  {label:'Notebook',term:'Notebook'},
+  {label:'SSD',term:'SSD'},
+  {label:'Cafeteira',term:'Cafeteira'},
+  {label:'Celular',term:'Celular'},
+  {label:'Amazon',store:'Amazon'},
+];
+
+const state={items:[],categories:new Set(),stores:new Set(),hot:false,onlyWithCoupon:false,onlyFreeShipping:false,savedOnly:false,limit:PAGE,mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,searching:false,searchTerm:'',collection:null,lastCollectAt:0,amazon:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_AMAZON_SHORTCUTS},amazonTouched:false,deepLinkHandled:false,resolvedAmazonLinks:new Map(),availableStores:['Amazon']};
 const OFFERS_CACHE_KEY='acho:offers_cache_v2';
 const OFFERS_CACHE_MAX_AGE_MS=1800_000;
 function readCachedOffers(){
@@ -412,6 +427,7 @@ function reset(){
   if($('maxPrice'))$('maxPrice').value='';
   $('discount').value=0;$('sort').value='recent';paintRange();
   renderStoreChips(state.availableStores);
+  syncQuickSearches();
   categories();update({transition:true});
 }
 function activeFilters(f){
@@ -446,9 +462,10 @@ function render({transition=false}={}){
   const visible=list.slice(0,state.limit);
   $('total').textContent=list.length?`${plural(list.length,'oferta encontrada','ofertas encontradas')}`:'Nenhuma oferta encontrada';
   const catHeading=state.categories.size===1?[...state.categories][0]:(state.categories.size>1?`${state.categories.size} categorias`:'');
-  $('heading').textContent=state.savedOnly?'Seus achados salvos':catHeading||'Ofertas selecionadas';
+  $('heading').textContent=state.savedOnly?'Seus achados salvos':catHeading||(f.q?`Resultados para “${f.q}”`:'Ofertas selecionadas');
   const rest=list.length-state.limit;
   $('more').hidden=rest<=0;$('more').textContent=`Mostrar mais (${rest} restante${rest===1?'':'s'})`;
+  syncQuickSearches();syncSearchButtons();
   activeFilters(f);
 
   const grid=$('cards');
@@ -471,9 +488,17 @@ function emptyState(){
   const mark=el('img','empty-mark');mark.src='/images/mark.svg';mark.alt='';
   const nothingSaved=state.savedOnly&&!saved.size;
   box.append(mark,el('h3','',nothingSaved?'Você ainda não salvou nenhum achado':'Nada por aqui… ainda'),el('p','',nothingSaved?'Toque no coração de uma oferta para guardá-la aqui.':'Tente remover alguns filtros ou buscar por outro termo.'));
-  const b=el('button','btn btn-lime');b.type='button';b.textContent=nothingSaved?'Ver todas as ofertas':'Limpar filtros';b.addEventListener('click',reset);
-  const actions=el('div','empty-actions');actions.append(b);
+  const actions=el('div','empty-actions');
   const qVal=$('q')?.value?.trim()||'';
+  if(qVal){
+    const searchBtn=el('button','btn btn-lime');searchBtn.type='button';
+    searchBtn.disabled=state.searching;
+    searchBtn.append(icon('search'),el('span','',state.searching?`Buscando “${qVal}”…`:`Buscar “${qVal}” agora nas lojas`));
+    searchBtn.addEventListener('click',()=>triggerProductSearch(qVal));
+    actions.append(searchBtn);
+  }
+  const b=el('button',qVal?'btn btn-outline':'btn btn-lime');b.type='button';b.textContent=nothingSaved?'Ver todas as ofertas':'Limpar filtros';b.addEventListener('click',reset);
+  actions.append(b);
   if(state.stores.has('Amazon')||qVal){
     const amz=el('a','btn btn-plum');
     amz.href=qVal?`/api/amazon/go?q=${encodeURIComponent(qVal)}`:'/api/amazon/go?shortcut=deals';
@@ -574,10 +599,13 @@ function paintStatus(data){
   const sandbox=offers.filter(o=>o.sandbox).length;
   const col=data?.collection||state.collection;
   const storesInfo=col&&col.storesOk?` de ${plural(col.storesOk,'loja','lojas')}`:'';
-  const liveTag=state.collecting
-    ? `Ao vivo · ${plural(offers.length,'oferta','ofertas')} · atualizando promoções em tempo real nas lojas…`
-    : `Ao vivo · ${plural(offers.length,'oferta coletada','ofertas coletadas')}${storesInfo} · atualizado às ${hour}`;
-  setStatus(state.collecting?'loading':(sandbox?'live sandbox':'live'),[liveTag,
+  const busy=state.searching||state.collecting;
+  const liveTag=state.searching
+    ? `Ao vivo · buscando “${state.searchTerm}” nas lojas em tempo real…`
+    : state.collecting
+      ? `Ao vivo · ${plural(offers.length,'oferta','ofertas')} · atualizando promoções em tempo real nas lojas…`
+      : `Ao vivo · ${plural(offers.length,'oferta coletada','ofertas coletadas')}${storesInfo} · atualizado às ${hour}`;
+  setStatus(busy?'loading':(sandbox?'live sandbox':'live'),[liveTag,
     data?.collectError&&'atualização em tempo real indisponível no momento (exibindo ofertas salvas)',
     sandbox&&`${sandbox} de homologação (sandbox), não reais`,
     data?.blocked&&`${plural(data.blocked,'reprovada','reprovadas')} pelo filtro antifraude não ${data.blocked===1?'exibida':'exibidas'}`,
@@ -613,11 +641,90 @@ function syncRefreshBtn(){
   const label=b.querySelector('span');
   if(label)label.textContent=state.collecting?'Buscando nas lojas…':'Atualizar agora';
 }
-function applyRealtimeResult(data,{manual=false}={}){
+function syncSearchButtons(){
+  const submit=$('searchSubmit');
+  if(submit){
+    submit.disabled=state.searching;
+    submit.textContent=state.searching?'Buscando…':'Buscar';
+  }
+  const liveBtn=$('searchLiveBtn');
+  const qVal=$('q')?.value?.trim()||'';
+  if(liveBtn){
+    liveBtn.hidden=!qVal;
+    liveBtn.disabled=state.searching;
+    liveBtn.classList.toggle('is-busy',state.searching);
+    const label=liveBtn.querySelector('span');
+    if(label&&qVal)label.textContent=state.searching?`Buscando “${qVal}”…`:`Buscar “${qVal}” nas lojas`;
+  }
+}
+function syncQuickSearches(){
+  const box=$('quickSearches');if(!box)return;
+  const qNorm=normalizeStoreSearchTerm($('q')?.value?.trim()||'');
+  box.replaceChildren(...QUICK_SEARCH_PRESETS.map(preset=>{
+    const b=el('button','quick-chip');b.type='button';
+    const isStore=Boolean(preset.store);
+    const pressed=isStore
+      ? state.stores.has(preset.store)
+      : (qNorm!==''&&qNorm===normalizeStoreSearchTerm(preset.term));
+    b.setAttribute('aria-pressed',String(pressed));
+    b.textContent=preset.label;
+    b.addEventListener('click',()=>{
+      if(isStore){
+        state.stores.has(preset.store)?state.stores.delete(preset.store):state.stores.add(preset.store);
+        renderStoreChips(state.availableStores);
+        syncQuickSearches();
+        update({transition:true});
+        $('vitrine')?.scrollIntoView({behavior:calm()?'auto':'smooth'});
+        return;
+      }
+      void triggerProductSearch(preset.term);
+    });
+    return b;
+  }));
+}
+async function triggerProductSearch(rawTerm){
+  const label=String(rawTerm||'').trim();
+  if(!label){
+    $('q').value='';
+    update({transition:true});
+    return null;
+  }
+  $('q').value=label;
+  if(!state.amazonTouched&&$('amazonQuery'))$('amazonQuery').value=label;
+  update({transition:false});
+  if($('vitrine')?.getBoundingClientRect().top>innerHeight*.7){
+    $('vitrine').scrollIntoView({behavior:calm()?'auto':'smooth'});
+  }
+  if(state.searching&&normalizeStoreSearchTerm(state.searchTerm)===normalizeStoreSearchTerm(label)){
+    return null;
+  }
+  state.searching=true;state.searchTerm=label;
+  syncSearchButtons();syncQuickSearches();
+  if(state.loaded)paintStatus({offers:state.items,mode:state.mode});
+  try{
+    const data=await requestCollect({force:true,termo:label});
+    state.searching=false;state.lastCollectAt=Date.now();
+    syncSearchButtons();syncQuickSearches();
+    applyRealtimeResult(data,{manual:true,silentToast:true});
+    const matchedCount=filterOffers(state.items,currentFilters()).length;
+    if(matchedCount>0){
+      toast(`${plural(matchedCount,'oferta encontrada','ofertas encontradas')} para “${label}”`,'sparkle');
+    }else{
+      toast(`Nenhuma promoção com desconto verificado encontrada nas lojas para “${label}” agora`,'alert');
+    }
+    return data;
+  }catch{
+    state.searching=false;syncSearchButtons();syncQuickSearches();
+    if(state.loaded)paintStatus({offers:state.items,mode:state.mode});
+    toast(`Não foi possível buscar “${label}” nas lojas agora`,'alert');
+    return null;
+  }
+}
+function applyRealtimeResult(data,{manual=false,silentToast=false}={}){
   if(data.collection)state.collection=data.collection;
   if(!state.loaded){
     apply(data);
-    if(manual&&data.offers.length)toast(`Coleta concluída: ${plural(data.offers.length,'oferta ativa','ofertas ativas')}`,'sparkle');
+    if(manual&&!silentToast&&data.offers.length)toast(`Coleta concluída: ${plural(data.offers.length,'oferta ativa','ofertas ativas')}`,'sparkle');
     return;
   }
   const changed=JSON.stringify(data.offers)!==state.snapshot;
@@ -632,10 +739,10 @@ function applyRealtimeResult(data,{manual=false}={}){
   if(changed||!state.items.length){
     if(added.length)state.fresh=new Set(added);
     apply(data,{quiet:true});
-    if(manual)toast(added.length?`${plural(added.length,'nova oferta encontrada','novas ofertas encontradas')} em tempo real!`:'Promoções atualizadas em tempo real','sparkle');
+    if(manual&&!silentToast)toast(added.length?`${plural(added.length,'nova oferta encontrada','novas ofertas encontradas')} em tempo real!`:'Promoções atualizadas em tempo real','sparkle');
   }else{
     paintStatus(data);
-    if(manual)toast('Promoções já estão atualizadas','check');
+    if(manual&&!silentToast)toast('Promoções já estão atualizadas','check');
   }
 }
 async function triggerRealtimeCollection({force=false,termo='',manual=false}={}){
@@ -799,9 +906,18 @@ function refreshAmazonPreviewFromInput({immediate=false}={}){
   }
 }
 
+$('searchForm')?.addEventListener('submit',e=>{
+  e.preventDefault();
+  void triggerProductSearch($('q').value);
+});
+$('searchLiveBtn')?.addEventListener('click',()=>{
+  const raw=$('q')?.value?.trim()||'';
+  if(raw)void triggerProductSearch(raw);
+});
 $('q').addEventListener('input',()=>{
   clearTimeout(searchTimer);
   if(!state.amazonTouched&&$('amazonQuery'))$('amazonQuery').value=$('q').value;
+  syncQuickSearches();syncSearchButtons();
   searchTimer=setTimeout(()=>update(),160);
 });
 $('q').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('q').value){$('q').value='';if(!state.amazonTouched&&$('amazonQuery')){$('amazonQuery').value='';hideAmazonPreview()}update()}});
@@ -887,6 +1003,6 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 setInterval(poll,POLL_MS);
 setInterval(()=>tick(),30000);
 
-syncAmazonStrip();persist();paintRange();
+syncAmazonStrip();syncQuickSearches();syncSearchButtons();persist();paintRange();
 options('risk',risks,'Todos');renderStoreChips(['Amazon']);options('type',[],'Todos');
 load();

@@ -9,6 +9,47 @@ export function validOffer(o){return o&&typeof o.id==='string'&&typeof o.title==
 const norm=s=>String(s??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
 const hasCoupon=o=>Boolean(o.couponCode)||(Number.isFinite(o.couponValue)&&o.couponValue>0);
 
+export function normalizeStoreSearchTerm(raw){
+  let s=norm(raw).replace(/\s+/g,' ');
+  if(!s)return '';
+  s=s
+    .replace(/\bair\s*f[ry]e[iy]?r?s?\b/g,'air fryer')
+    .replace(/\bairfryers?\b/g,'air fryer')
+    .replace(/\bmouse\s*pads?\b/g,'mousepad')
+    .replace(/\btvs\b/g,'smart tv');
+  return s.trim();
+}
+
+function matchSearchToken(haystack,token){
+  if(!token)return true;
+  if(token==='tv'||token==='tvs')return /\btv\b/.test(haystack)||haystack.includes('televisor')||haystack.includes('televisao')||haystack.includes('qled')||haystack.includes('oled');
+  if(token==='mousepad'||token==='mousepads')return haystack.includes('mousepad')||haystack.includes('mouse pad');
+  if(token==='airfryer'||token==='airfryers'||token==='airfyer'||token==='airfyers')return haystack.includes('air fryer')||haystack.includes('airfryer')||haystack.includes('fritadeira');
+  if(haystack.includes(token))return true;
+  if(token.length>=4&&token.endsWith('s'))return haystack.includes(token.slice(0,-1));
+  return false;
+}
+
+export function matchesSearchQuery(o,rawQuery){
+  const qNorm=norm(rawQuery).replace(/\s+/g,' ');
+  if(!qNorm)return true;
+  const haystack=norm(`${o.title} ${o.store} ${o.category} ${o.couponCode||''}`);
+  if(haystack.includes(qNorm))return true;
+  const canonical=normalizeStoreSearchTerm(qNorm);
+  if(canonical&&canonical!==qNorm&&haystack.includes(canonical))return true;
+  if(canonical==='air fryer'){
+    if(haystack.includes('air fryer')||haystack.includes('airfryer')||haystack.includes('fritadeira'))return true;
+  }
+  if(canonical==='mousepad'){
+    if(haystack.includes('mousepad')||haystack.includes('mouse pad'))return true;
+  }
+  const tokens=canonical.split(/\s+/).filter(Boolean);
+  if(tokens.length>1&&canonical==='smart tv'){
+    return (/\bsmart\b/.test(haystack)&&/\btv\b/.test(haystack))||haystack.includes('smart tv')||haystack.includes('televisor');
+  }
+  return tokens.every(t=>matchSearchToken(haystack,t));
+}
+
 export function filterOffers(items,f={},now=Date.now()){
   const storeSet=Array.isArray(f.stores)&&f.stores.length?new Set(f.stores.map(norm)):null;
   const catSet=Array.isArray(f.categories)&&f.categories.length?new Set(f.categories.map(norm)):null;
@@ -19,7 +60,7 @@ export function filterOffers(items,f={},now=Date.now()){
     if(!validOffer(o))return false;
     if(f.onlyNotExpired!==false&&o.expiresAt&&Date.parse(o.expiresAt)<=now)return false;
     if(f.onlyInStock&&o.inStock===false)return false;
-    if(f.q&&!norm(`${o.title} ${o.store} ${o.category} ${o.couponCode||''}`).includes(norm(f.q)))return false;
+    if(f.q&&!matchesSearchQuery(o,f.q))return false;
     if(f.store&&norm(o.store)!==norm(f.store))return false;
     if(storeSet&&!storeSet.has(norm(o.store)))return false;
     if(f.category&&norm(o.category)!==norm(f.category)&&norm(o.categorySlug)!==norm(f.category))return false;
