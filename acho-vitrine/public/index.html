@@ -158,7 +158,10 @@
           <h2 id="heading">Ofertas selecionadas</h2>
           <p id="total" class="total" aria-live="polite"><span class="sk sk-line w-140"></span></p>
         </div>
-        <label class="field sort"><span class="field-label">Ordenar</span><span class="select"><select id="sort"><option value="recent" selected>Mais recentes</option><option value="score">Destaque</option><option value="price_asc">Menor preço</option><option value="price_desc">Maior preço</option><option value="discount">Maior desconto</option></select></span></label>
+        <div class="result-controls">
+          <label class="field page-size"><span class="field-label">Exibir</span><span class="select"><select id="pageSize"><option value="15">15 por vez</option><option value="20" selected>20 por vez</option><option value="30">30 por vez</option><option value="40">40 por vez</option><option value="60">60 por vez</option><option value="all">Todas</option></select></span></label>
+          <label class="field sort"><span class="field-label">Ordenar</span><span class="select"><select id="sort"><option value="recent" selected>Mais recentes</option><option value="score">Destaque</option><option value="price_asc">Menor preço</option><option value="price_desc">Maior preço</option><option value="discount">Maior desconto</option></select></span></label>
+        </div>
       </div>
       <div class="toolbar">
         <button id="hot" class="chip chip-hot" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4 0-7-2.7-7-6.5 0-3.4 2.5-5.3 3.5-8.5 1.6 1.4 2.4 3 2.5 4.5C12.5 9 13.5 6.5 13 3c3.5 2.3 6 6.3 6 11 0 4-3 7-7 7z"/></svg> Só ofertas quentes</button>
@@ -168,6 +171,10 @@
         <div id="active" class="active-filters" aria-label="Filtros ativos"></div>
       </div>
       <div id="cards" class="cards" aria-busy="true">
+        <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
+        <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
+        <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
+        <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
         <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
         <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
         <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>

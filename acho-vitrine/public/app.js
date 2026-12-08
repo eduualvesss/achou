@@ -2,7 +2,22 @@ import {money,discount,filterOffers,safeLink,safeImage,risks,pitch,timeLeft,time
 
 const $=id=>document.getElementById(id);
 const NS='http://www.w3.org/2000/svg';
-const PAGE=12;
+const DEFAULT_PAGE_SIZE=20;
+const PAGE_SIZE_KEY='acho:page_size';
+const PAGE_SIZE_VALUES=new Set(['15','20','30','40','60','all']);
+function readSavedPageSize(){
+  try{
+    const raw=localStorage.getItem(PAGE_SIZE_KEY);
+    if(raw&&PAGE_SIZE_VALUES.has(raw))return raw;
+  }catch{}
+  return String(DEFAULT_PAGE_SIZE);
+}
+function pageStep(size=state.pageSize){
+  if(size==='all')return Infinity;
+  const n=Number(size);
+  return Number.isFinite(n)&&n>0?n:DEFAULT_PAGE_SIZE;
+}
+const initialPageSize=readSavedPageSize();
 const POLL_MS=5*60*1000;
 const COLLECT_INTERVAL_MS=30*60*1000;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -32,7 +47,7 @@ const QUICK_SEARCH_PRESETS=[
   {label:'Amazon',store:'Amazon'},
 ];
 
-const state={items:[],categories:new Set(),stores:new Set(),hot:false,onlyWithCoupon:false,onlyFreeShipping:false,savedOnly:false,limit:PAGE,mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,searching:false,searchTerm:'',collection:null,lastCollectAt:0,amazon:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_AMAZON_SHORTCUTS},amazonTouched:false,deepLinkHandled:false,resolvedAmazonLinks:new Map(),availableStores:['Amazon']};
+const state={items:[],categories:new Set(),stores:new Set(),hot:false,onlyWithCoupon:false,onlyFreeShipping:false,savedOnly:false,pageSize:initialPageSize,limit:pageStep(initialPageSize),mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,searching:false,searchTerm:'',collection:null,lastCollectAt:0,amazon:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_AMAZON_SHORTCUTS},amazonTouched:false,deepLinkHandled:false,resolvedAmazonLinks:new Map(),availableStores:['Amazon']};
 const OFFERS_CACHE_KEY='acho:offers_cache_v2';
 const OFFERS_CACHE_MAX_AGE_MS=1800_000;
 function readCachedOffers(){
@@ -418,7 +433,7 @@ function setOnlyWithCoupon(v){state.onlyWithCoupon=v;$('onlyWithCoupon')?.setAtt
 function setOnlyFreeShipping(v){state.onlyFreeShipping=v;$('onlyFreeShipping')?.setAttribute('aria-pressed',String(v))}
 function setSavedOnly(v){state.savedOnly=v;$('saved').setAttribute('aria-pressed',String(v))}
 function paintRange(){const r=$('discount');r.style.setProperty('--p',(r.value/r.max*100)+'%');$('discountValue').textContent=r.value+'%'}
-function update(opts){state.limit=PAGE;render(opts)}
+function update(opts){state.limit=pageStep();render(opts)}
 function reset(){
   state.categories.clear();state.stores.clear();
   setHot(false);setOnlyWithCoupon(false);setOnlyFreeShipping(false);setSavedOnly(false);
@@ -459,11 +474,13 @@ function render({transition=false}={}){
   if(!state.loaded)return;
   const f=currentFilters();
   const list=filterOffers(state.items,f);
-  const visible=list.slice(0,state.limit);
-  $('total').textContent=list.length?`${plural(list.length,'oferta encontrada','ofertas encontradas')}`:'Nenhuma oferta encontrada';
+  const visible=state.limit===Infinity?list:list.slice(0,state.limit);
+  $('total').textContent=list.length
+    ? `${plural(list.length,'oferta encontrada','ofertas encontradas')}${visible.length<list.length?` · exibindo ${visible.length}`:''}`
+    : 'Nenhuma oferta encontrada';
   const catHeading=state.categories.size===1?[...state.categories][0]:(state.categories.size>1?`${state.categories.size} categorias`:'');
   $('heading').textContent=state.savedOnly?'Seus achados salvos':catHeading||(f.q?`Resultados para “${f.q}”`:'Ofertas selecionadas');
-  const rest=list.length-state.limit;
+  const rest=state.limit===Infinity?0:list.length-visible.length;
   $('more').hidden=rest<=0;$('more').textContent=`Mostrar mais (${rest} restante${rest===1?'':'s'})`;
   syncQuickSearches();syncSearchButtons();
   activeFilters(f);
@@ -517,7 +534,7 @@ function errorState(){
   box.append(b);
   return box;
 }
-function skeletons(n=6){
+function skeletons(n=10){
   return Array.from({length:n},()=>{
     const c=el('div','offer sk-card');c.setAttribute('aria-hidden','true');
     const body=el('div','sk-body');
@@ -986,7 +1003,14 @@ $('onlyWithCoupon')?.addEventListener('click',()=>{setOnlyWithCoupon(!state.only
 $('onlyFreeShipping')?.addEventListener('click',()=>{setOnlyFreeShipping(!state.onlyFreeShipping);update({transition:true})});
 $('heroHot').addEventListener('click',()=>{setHot(true);update({transition:false});$('vitrine').scrollIntoView({behavior:calm()?'auto':'smooth'})});
 $('saved').addEventListener('click',()=>{setSavedOnly(!state.savedOnly);update({transition:true});if($('vitrine').getBoundingClientRect().top>innerHeight*.6)$('vitrine').scrollIntoView({behavior:calm()?'auto':'smooth'})});
-$('more').addEventListener('click',()=>{state.limit+=PAGE;render()});
+$('more').addEventListener('click',()=>{state.limit+=pageStep();render()});
+$('pageSize')?.addEventListener('change',e=>{
+  const next=PAGE_SIZE_VALUES.has(e.target.value)?e.target.value:String(DEFAULT_PAGE_SIZE);
+  state.pageSize=next;
+  state.limit=pageStep(next);
+  try{localStorage.setItem(PAGE_SIZE_KEY,next)}catch{}
+  render({transition:true});
+});
 $('filtersToggle').addEventListener('click',()=>{const open=$('filters').classList.toggle('open');$('filtersToggle').setAttribute('aria-expanded',String(open))});
 $('backTop').addEventListener('click',()=>scrollTo({top:0,behavior:calm()?'auto':'smooth'}));
 document.addEventListener('keydown',e=>{
@@ -1003,6 +1027,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 setInterval(poll,POLL_MS);
 setInterval(()=>tick(),30000);
 
+if($('pageSize'))$('pageSize').value=state.pageSize;
 syncAmazonStrip();syncQuickSearches();syncSearchButtons();persist();paintRange();
 options('risk',risks,'Todos');renderStoreChips(['Amazon']);options('type',[],'Todos');
 load();
