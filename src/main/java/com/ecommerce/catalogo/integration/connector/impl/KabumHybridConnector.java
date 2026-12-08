@@ -90,11 +90,12 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
             return super.executeRealSearch(criteria);
         }
         int basePage = Math.max(1, criteria.page());
-        int pageCount = notBlank(criteria.keyword()) ? 1 : 2;
-        int pageSize = 40;
+        int targetLimit = Math.max(1, Math.min(50, criteria.limit()));
+        int pageCount = notBlank(criteria.keyword()) ? 1 : 3;
+        int pageSize = 50;
 
         Map<String, UnifiedOffer> byId = new LinkedHashMap<>();
-        for (int p = 0; p < pageCount; p++) {
+        for (int p = 0; p < pageCount && byId.size() < targetLimit; p++) {
             UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(publicApiUrl)
                     .queryParam("page_number", basePage + p)
                     .queryParam("page_size", pageSize)
@@ -358,25 +359,6 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
     }
 
     private static String resolveCategory(String menu, String title) {
-        String text = (menu + " " + title).toLowerCase(Locale.ROOT);
-        if (text.contains("celular") || text.contains("smartphone") || text.contains("iphone") || text.contains("galaxy")) {
-            return "CELULARES";
-        }
-        if (text.contains("tv") || text.contains("televisor") || text.contains("qled") || text.contains("oled")) {
-            return "TV_E_VIDEO";
-        }
-        if (text.contains("fone") || text.contains("headset") || text.contains("soundbar") || text.contains("caixa de som")) {
-            return "AUDIO";
-        }
-        if (text.contains("console") || text.contains("playstation") || text.contains("xbox") || text.contains("nintendo") || text.contains("games")) {
-            return "GAMES";
-        }
-        if (text.contains("eletrodomest") || text.contains("geladeira") || text.contains("ar-condicionado") || text.contains("ar e ventil")) {
-            return "ELETRODOMESTICOS";
-        }
-        if (text.contains("eletroportat") || text.contains("cafeteira") || text.contains("airfryer") || text.contains("aspirador")) {
-            return "ELETROPORTATEIS";
-        }
-        return "INFORMATICA";
+        return CategoryTaxonomy.resolve(menu, title, "informatica");
     }
 }

@@ -10,15 +10,58 @@ function listenEphemeral(server) {
 test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e rate limit 429', async () => {
   let receivedSearchKey = null;
   let lastCollectUrl = '';
+  const sampleOffers = [
+    {
+      id: 'off-1',
+      retailer: 'AMAZON',
+      externalId: 'B09B8VGCR8',
+      connectorSource: 'AMAZON_SITESTRIPE',
+      dataSourceMode: 'REAL',
+      title: 'Echo Dot 5a Geracao',
+      urlOriginal: 'https://www.amazon.com.br/dp/B09B8VGCR8',
+      urlAffiliate: 'https://www.amazon.com.br/dp/B09B8VGCR8?tag=segredo-tag-20&linkCode=ll1&language=pt_BR',
+      canonicalCategory: 'tecnologia',
+      currentPrice: 349.0,
+      originalPrice: 499.0,
+      freeShipping: true,
+      couponCode: 'ECHO15',
+      inStock: true,
+      qualityScore: 88,
+      filterStatus: 'APPROVED',
+      createdAt: new Date(Date.now() - 2 * 3600000).toISOString(),
+      updatedAt: new Date(Date.now() - 3600000).toISOString(),
+      expiresAt: new Date(Date.now() + 24 * 3600000).toISOString(),
+    },
+    {
+      id: 'off-2',
+      retailer: 'KABUM',
+      externalId: 'KBM-100',
+      connectorSource: 'KABUM_PUBLIC_CATALOG',
+      dataSourceMode: 'REAL',
+      title: 'SSD Kingston NV3 1TB',
+      urlOriginal: 'https://www.kabum.com.br/produto/100',
+      urlAffiliate: 'https://www.kabum.com.br/produto/100?utm_source=acho',
+      canonicalCategory: 'informatica',
+      currentPrice: 499.0,
+      originalPrice: 699.0,
+      freeShipping: false,
+      inStock: true,
+      qualityScore: 92,
+      filterStatus: 'APPROVED',
+      createdAt: new Date(Date.now() - 72 * 3600000).toISOString(),
+      updatedAt: new Date(Date.now() - 1800000).toISOString(),
+      expiresAt: new Date(Date.now() + 24 * 3600000).toISOString(),
+    },
+  ];
   const mockApi = http.createServer((req, res) => {
     if (req.url.startsWith('/ofertas/coletar-e-filtrar')) {
       receivedSearchKey = req.headers['x-internal-api-key'] || null;
       lastCollectUrl = req.url;
       res.writeHead(200, {'Content-Type': 'application/json'});
-      return res.end(JSON.stringify({totalReturned: 1, storeStatuses: [{status: 'SUCCESS'}], filterDispatch: {status: 'SENT', approvedCount: 1, rejectedCount: 0}}));
+      return res.end(JSON.stringify({totalReturned: 2, storeStatuses: [{retailer: 'AMAZON', status: 'SUCCESS', offersReturned: 1, latencyMs: 50, message: null}], filterDispatch: {status: 'SENT', approvedCount: 2, rejectedCount: 0}}));
     }
     res.writeHead(200, {'Content-Type': 'application/json'});
-    res.end(JSON.stringify({content: []}));
+    res.end(JSON.stringify({content: sampleOffers}));
   });
 
   const apiPort = await listenEphemeral(mockApi);
@@ -32,6 +75,7 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
       SEARCH_API_URL: `http://127.0.0.1:${apiPort}/ofertas/coletar-e-filtrar`,
       API_KEY: 'chave-teste-vitrine',
       SEARCH_API_KEY: 'chave-teste-busca',
+      RETAILER_AMAZON_PARTNER_TAG: 'segredo-tag-20',
       COLLECT_COOLDOWN_MS: '0',
       COLLECT_RATE_MAX: '2',
     },
@@ -59,6 +103,10 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     assert.equal(root.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
     assert.equal(root.headers.get('cache-control'), 'no-cache');
 
+    const rootBody = await root.text();
+    assert.equal(rootBody.includes('achoupromo0f-20'), false, 'HTML não deve expor tag Amazon');
+    assert.equal(rootBody.includes('segredo-tag-20'), false, 'HTML não deve expor partnerTag');
+
     const asset = await fetch(`http://127.0.0.1:${vitrinePort}/images/logo.svg`);
     assert.equal(asset.status, 200);
     assert.equal(asset.headers.get('cache-control'), 'public, max-age=3600');
@@ -70,17 +118,32 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     const healthRes = await fetch(`http://127.0.0.1:${vitrinePort}/health`);
     assert.equal(healthRes.status, 200);
     const healthJson = await healthRes.json();
-    assert.equal(healthJson.amazon?.partnerTag, 'achoupromo0f-20');
+    assert.equal(healthJson.amazon?.partnerTag, undefined, 'partnerTag não deve ser exposta em /health');
     assert.equal(healthJson.amazon?.shareEnabled, true);
+    assert.equal(healthJson.freshnessHours, 24);
     assert.equal(healthJson.refreshPolicy?.onLoad, true);
     assert.equal(healthJson.refreshPolicy?.intervalMinutes, 30);
 
-    const offersRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/offers`, {
+    const offersRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/offers?sort=recent`, {
       headers: {'Accept-Encoding': 'gzip'},
     });
     assert.equal(offersRes.status, 200);
     const offersJson = await offersRes.json();
-    assert.equal(offersJson.amazon?.partnerTag, 'achoupromo0f-20');
+    assert.equal(offersJson.amazon?.partnerTag, undefined, 'partnerTag não deve ser exposta em /api/offers');
+    assert.equal(offersJson.offers.length, 2);
+    assert.equal(offersJson.offers[0].id, 'off-2', 'mais recente (ATUALIZADO) aparece no topo');
+    assert.equal(offersJson.offers[0].freshnessBadge, 'ATUALIZADO');
+    assert.equal(offersJson.offers[1].freshnessBadge, 'NOVO');
+
+    const couponFiltered = await fetch(`http://127.0.0.1:${vitrinePort}/api/offers?onlyWithCoupon=true&category=tecnologia`);
+    assert.equal(couponFiltered.status, 200);
+    const couponJson = await couponFiltered.json();
+    assert.equal(couponJson.offers.length, 1);
+    assert.equal(couponJson.offers[0].couponCode, 'ECHO15');
+
+    const goRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/amazon/go?shortcut=deals`, {redirect: 'manual'});
+    assert.equal(goRes.status, 302);
+    assert.equal(goRes.headers.get('location'), 'https://www.amazon.com.br/gp/goldbox?tag=segredo-tag-20&linkCode=ll1&language=pt_BR');
 
     const rootGzip = await fetch(`http://127.0.0.1:${vitrinePort}/`, {
       headers: {'Accept-Encoding': 'gzip'},
@@ -88,7 +151,7 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     assert.equal(rootGzip.status, 200);
     assert.equal(rootGzip.headers.get('content-encoding'), 'gzip');
 
-    // Conversor SiteStripe: URL Amazon vira link canonico com tag achoupromo0f-20&linkCode=ll1&language=pt_BR
+    // Conversor SiteStripe: URL Amazon vira link canonico com tag configurada no servidor (sem expor partnerTag separado)
     const convOk = await fetch(`http://127.0.0.1:${vitrinePort}/api/amazon/sitestripe-link`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -98,7 +161,8 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     const convJson = await convOk.json();
     assert.equal(convJson.ok, true);
     assert.equal(convJson.asin, 'B09B8VGCR8');
-    assert.equal(convJson.url, 'https://www.amazon.com.br/dp/B09B8VGCR8?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR');
+    assert.equal(convJson.partnerTag, undefined);
+    assert.equal(convJson.url, 'https://www.amazon.com.br/dp/B09B8VGCR8?tag=segredo-tag-20&linkCode=ll1&language=pt_BR');
 
     // URL externa nao-Amazon -> 400
     const convBad = await fetch(`http://127.0.0.1:${vitrinePort}/api/amazon/sitestripe-link`, {
@@ -113,6 +177,10 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     assert.equal(c1.status, 200);
     assert.equal(receivedSearchKey, 'chave-teste-busca');
     assert.match(lastCollectUrl, /forcarAtualizacao=true/);
+    const c1Json = await c1.json();
+    assert.equal(c1Json.collection?.stores?.[0]?.retailer, 'AMAZON');
+    assert.equal(c1Json.collection?.stores?.[0]?.status, 'SUCCESS');
+    assert.equal(c1Json.collection?.stores?.[0]?.returned, 1);
 
     // Payload > 4096 bytes -> 413 Payload Too Large (2a requisicao na janela)
     const big = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect`, {

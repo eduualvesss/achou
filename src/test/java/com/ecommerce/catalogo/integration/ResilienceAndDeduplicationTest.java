@@ -186,5 +186,42 @@ class ResilienceAndDeduplicationTest {
             executor.shutdownNow();
         }
     }
+
+    @Test
+    void deduplicatorDevePreservarOfertasComMesmoTituloEExternalIdDiferenteSemEan() {
+        Instant now = fixedClock.instant();
+        UnifiedOffer a = new UnifiedOffer(
+                "id-1", RetailerId.KABUM, "KABUM_PUBLIC_CATALOG", DataSourceMode.REAL,
+                "KBM-1001", null, null, "Monitor Gamer 24 Full HD",
+                "https://www.kabum.com.br/produto/1001", "https://www.kabum.com.br/produto/1001?utm_source=acho",
+                null, normalizer.buildPricing(new BigDecimal("699.00"), new BigDecimal("999.00"), "BRL", null, null, false),
+                null, new UnifiedOffer.Category(null, "informatica"), null, null, null,
+                new UnifiedOffer.Stock(true, 10), new UnifiedOffer.Timestamps(now, now.plusSeconds(3600)), "h1"
+        );
+        UnifiedOffer b = new UnifiedOffer(
+                "id-2", RetailerId.MERCADO_LIVRE, "MERCADO_LIVRE_API", DataSourceMode.REAL,
+                "MLB-2002", null, null, "Monitor Gamer 24 Full HD",
+                "https://produto.mercadolivre.com.br/MLB-2002", "https://produto.mercadolivre.com.br/MLB-2002?matt_tool=1",
+                null, normalizer.buildPricing(new BigDecimal("749.00"), new BigDecimal("999.00"), "BRL", null, null, false),
+                null, new UnifiedOffer.Category(null, "informatica"), null, null, null,
+                new UnifiedOffer.Stock(true, 10), new UnifiedOffer.Timestamps(now, now.plusSeconds(3600)), "h2"
+        );
+        UnifiedOffer duplicateExact = new UnifiedOffer(
+                "id-3", RetailerId.KABUM, "KABUM_PUBLIC_CATALOG", DataSourceMode.REAL,
+                "KBM-1001", null, null, "Monitor Gamer 24 Full HD",
+                "https://www.kabum.com.br/produto/1001", "https://www.kabum.com.br/produto/1001?utm_source=acho",
+                null, normalizer.buildPricing(new BigDecimal("649.00"), new BigDecimal("999.00"), "BRL", null, null, false),
+                null, new UnifiedOffer.Category(null, "informatica"), null, null, null,
+                new UnifiedOffer.Stock(true, 10), new UnifiedOffer.Timestamps(now, now.plusSeconds(3600)), "h3"
+        );
+
+        OfferDeduplicator.DeduplicationResult res = deduplicator.deduplicate(List.of(a, b, duplicateExact), true);
+        assertThat(res.offers()).hasSize(2);
+        assertThat(res.intraStoreDuplicatesRemoved()).isEqualTo(1);
+        assertThat(res.crossStoreDuplicatesCollapsed()).isZero();
+        assertThat(res.offers()).extracting(UnifiedOffer::externalId).containsExactlyInAnyOrder("KBM-1001", "MLB-2002");
+        assertThat(res.offers().stream().filter(o -> "KBM-1001".equals(o.externalId())).findFirst().orElseThrow()
+                .pricing().currentPrice()).isEqualByComparingTo("649.00");
+    }
 }
 

@@ -38,7 +38,7 @@ public class BuscaOfertaController {
             @RequestParam(defaultValue = "true") boolean deduplicarEntreLojas,
             @RequestParam(defaultValue = "false") boolean enviarParaFiltro,
             @RequestParam(defaultValue = "1") int pagina,
-            @RequestParam(defaultValue = "20") int limite
+            @RequestParam(defaultValue = "50") int limite
     ) {
         SearchCriteria criteria = buildCriteria(
                 termo, categoria, descontoMin, precoMax, lojas, deduplicarEntreLojas, pagina, limite);
@@ -54,7 +54,7 @@ public class BuscaOfertaController {
             @RequestParam(required = false) String lojas,
             @RequestParam(defaultValue = "true") boolean deduplicarEntreLojas,
             @RequestParam(defaultValue = "1") int pagina,
-            @RequestParam(defaultValue = "20") int limite,
+            @RequestParam(defaultValue = "50") int limite,
             @RequestParam(defaultValue = "false") boolean forcarAtualizacao
     ) {
         SearchCriteria criteria = buildCriteria(
@@ -102,7 +102,7 @@ public class BuscaOfertaController {
             }
         }
         int paginaSegura = Math.max(1, Math.min(pagina, 100));
-        int limiteSeguro = Math.max(1, Math.min(limite, 50));
+        int limiteSeguro = Math.max(1, Math.min(limite, 100));
         return new SearchCriteria(
                 termo, categoria, descontoMin, precoMax, selectedStores, deduplicarEntreLojas, paginaSegura, limiteSeguro);
     }

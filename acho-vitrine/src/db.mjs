@@ -15,13 +15,13 @@ const APPROVED_OFFERS_SQL = `
     frete_gratis, custo_frete_minimo, avaliacao_media, total_avaliacoes,
     total_vendidos, vendedor_nome, loja_oficial, estoque_disponivel,
     em_estoque, score_qualidade, status_filtro, status_publicacao,
-    coletado_em, avaliado_em, expira_em, atualizado_em
+    coletado_em, avaliado_em, expira_em, criado_em, atualizado_em
   FROM oferta_externa
   WHERE status_filtro = 'APPROVED'
     AND em_estoque = true
     AND expira_em > NOW()
     AND ($1::boolean = false OR modo_origem <> 'SANDBOX')
-  ORDER BY score_qualidade DESC NULLS LAST, atualizado_em DESC, coletado_em DESC
+  ORDER BY atualizado_em DESC, score_qualidade DESC NULLS LAST, coletado_em DESC
   LIMIT $2
 `;
 
@@ -141,6 +141,7 @@ export function mapOfferRow(row) {
     collectedAt: toIso(row.coletado_em),
     evaluatedAt: toIso(row.avaliado_em),
     expiresAt: toIso(row.expira_em),
+    createdAt: toIso(row.criado_em),
     updatedAt: toIso(row.atualizado_em),
   };
 }

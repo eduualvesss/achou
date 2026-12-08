@@ -2,12 +2,15 @@ import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {gzipSync} from 'node:zlib';
 import {demoSnapshot} from './src/demo.mjs';
-import {normalizeOffers} from './src/adapter.mjs';
+import {normalizeOffers, applyOfferQuery, computeCategoryCounts} from './src/adapter.mjs';
 import {resolveUpstreamConfig} from './src/upstream.mjs';
 import {createDirectOffersReader} from './src/db.mjs';
 import {
-  DEFAULT_AMAZON_TAG,
+  resolveServerAmazonTag,
   buildAmazonSiteStripeUrl,
+  amazonSiteStripeShortcuts,
+} from './src/amazon.mjs';
+import {
   buildAmazonSupportShareData,
   classifyAmazonInput,
   extractAmazonAsin,
@@ -29,26 +32,19 @@ const {
 const directDb = createDirectOffersReader(process.env);
 const cacheMs = Math.max(0, Number(process.env.CACHE_MS ?? 30000)); // evita polling excessivo mantendo dados frescos
 const staleMaxMs = Math.max(cacheMs, Number(process.env.STALE_MAX_MS ?? 900000)); // 15 min stale-while-revalidate
+const freshnessHours = Math.max(1, Number(process.env.VITRINE_FRESHNESS_HOURS ?? 24) || 24);
 
 const routes = {'/': 'index.html', '/app.js': 'app.js', '/domain.js': 'domain.js', '/style.css': 'style.css'};
 const types = {html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', png: 'image/png'};
 const COMPRESSIBLE_MIME = /^(application\/json|text\/|image\/svg\+xml)/;
 const csp = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'";
 
-function resolveAmazonConfig(env = process.env) {
-  const rawTag = (env.AMAZON_ASSOCIATE_TAG || env.RETAILER_AMAZON_PARTNER_TAG || DEFAULT_AMAZON_TAG).trim();
-  const partnerTag = /^[a-zA-Z0-9_-]{3,40}$/.test(rawTag) ? rawTag : DEFAULT_AMAZON_TAG;
-  const qs = `tag=${encodeURIComponent(partnerTag)}&linkCode=ll1&language=pt_BR`;
-  return {
-    enabled: true,
-    shareEnabled: true,
-    partnerTag,
-    searchBaseUrl: 'https://www.amazon.com.br/s',
-    dealsUrl: `https://www.amazon.com.br/gp/goldbox?${qs}`,
-    bestSellersUrl: `https://www.amazon.com.br/gp/bestsellers?${qs}`,
-  };
-}
-const amazonConfig = resolveAmazonConfig(process.env);
+const serverAmazonTag = resolveServerAmazonTag(process.env);
+const publicAmazonConfig = {
+  enabled: true,
+  shareEnabled: true,
+  shortcuts: amazonSiteStripeShortcuts(serverAmazonTag).map(({id, label, path}) => ({id, label, path})),
+};
 
 const RETRY_STATUSES = new Set([502, 503, 504]);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -86,28 +82,55 @@ async function fetchWithRetry(url, makeOptions, retries = 2) {
 
 async function fetchDirectDatabase() {
   const fetchedAt = new Date().toISOString();
-  const rows = await directDb.fetchApprovedOffers(200);
+  const rows = await directDb.fetchApprovedOffers(500);
   if (!Array.isArray(rows)) return null;
-  const result = normalizeOffers(rows, fetchedAt);
+  const result = normalizeOffers(rows, fetchedAt, {freshnessHours});
   if (!result) throw Error('contrato: resposta direta do banco inválida');
-  return {status: 200, body: {mode: 'live', source: 'direct-db', fetchedAt, amazon: amazonConfig, ...result}};
+  return {status: 200, body: {mode: 'live', source: 'direct-db', fetchedAt, freshnessHours, amazon: publicAmazonConfig, ...result}};
 }
 
-async function fetchUpstream() {
+function buildUpstreamUrlWithQuery(baseUrl, queryParams) {
+  const target = new URL(baseUrl);
+  if (!queryParams) return target.href;
+  const forwardMap = [
+    ['sort', 'sort'],
+    ['minPrice', 'minPrice'],
+    ['maxPrice', 'maxPrice'],
+    ['minScore', 'minScore'],
+    ['onlyInStock', 'onlyInStock'],
+    ['onlyNotExpired', 'onlyNotExpired'],
+    ['onlyFreeShipping', 'onlyFreeShipping'],
+    ['onlyWithCoupon', 'onlyWithCoupon'],
+    ['search', 'search'],
+    ['q', 'search'],
+  ];
+  for (const [src, dst] of forwardMap) {
+    const val = queryParams.get(src);
+    if (val !== null && val !== '') target.searchParams.set(dst, val);
+  }
+  const retailers = queryParams.getAll('retailer').filter(Boolean);
+  if (retailers.length) target.searchParams.set('retailer', retailers.join(','));
+  const categories = queryParams.getAll('category').filter(Boolean);
+  if (categories.length) target.searchParams.set('category', categories.join(','));
+  return target.href;
+}
+
+async function fetchUpstream(queryParams = null) {
   const fetchedAt = new Date().toISOString();
   const headers = {Accept: 'application/json'};
   if (apiKey) headers['X-Internal-Api-Key'] = apiKey;
+  const targetUrl = buildUpstreamUrlWithQuery(base, queryParams);
   const response = await fetchWithRetry(
-    base,
+    targetUrl,
     () => ({signal: AbortSignal.timeout(timeoutMs), headers}),
     2,
   );
   if (!response.ok) throw Error('upstream HTTP ' + response.status);
-  const result = normalizeOffers(await response.json(), fetchedAt);
+  const result = normalizeOffers(await response.json(), fetchedAt, {freshnessHours});
   if (!result) throw Error('contrato: nenhuma lista de ofertas na resposta');
   if (result.rejected) console.warn(`Achô: ${result.rejected} registro(s) ignorado(s) por dados incompletos ou inválidos.`);
   if (!result.offers.length && result.rejected) throw Error('contrato: nenhum registro válido');
-  return {status: 200, body: {mode: 'live', source: 'api-filtros', fetchedAt, amazon: amazonConfig, ...result}};
+  return {status: 200, body: {mode: 'live', source: 'api-filtros', fetchedAt, freshnessHours, amazon: publicAmazonConfig, ...result}};
 }
 
 let cache = null;
@@ -149,19 +172,83 @@ async function refreshOffers() {
   }
 }
 
-async function offers({forceFresh = false} = {}) {
+function parseOfferQueryParams(searchParams) {
+  if (!searchParams) return {hasFilters: false, query: {}};
+  const getAllOrComma = key => searchParams.getAll(key).flatMap(v => String(v).split(',')).map(v => v.trim()).filter(Boolean);
+  const query = {
+    sort: searchParams.get('sort') || 'recent',
+    minPrice: searchParams.get('minPrice') ?? undefined,
+    maxPrice: searchParams.get('maxPrice') ?? undefined,
+    minScore: searchParams.get('minScore') ?? undefined,
+    onlyInStock: searchParams.get('onlyInStock') ?? undefined,
+    onlyNotExpired: searchParams.get('onlyNotExpired') ?? undefined,
+    onlyFreeShipping: searchParams.get('onlyFreeShipping') ?? undefined,
+    onlyWithCoupon: searchParams.get('onlyWithCoupon') ?? undefined,
+    retailer: getAllOrComma('retailer'),
+    category: getAllOrComma('category'),
+    search: searchParams.get('search') ?? searchParams.get('q') ?? '',
+  };
+  const hasFilters = Boolean(
+    query.minPrice || query.maxPrice || query.minScore || query.onlyInStock || query.onlyNotExpired
+    || query.onlyFreeShipping || query.onlyWithCoupon || query.retailer.length || query.category.length || query.search
+  );
+  return {hasFilters, query};
+}
+
+function finalizeOffersResponse(res, searchParams) {
+  if (res.status !== 200 || !Array.isArray(res.body?.offers)) return res;
+  const {query} = parseOfferQueryParams(searchParams);
+  const categoryCounts = computeCategoryCounts(res.body.offers);
+  const filteredOffers = applyOfferQuery(res.body.offers, query);
+  return {
+    status: 200,
+    body: {
+      ...res.body,
+      freshnessHours,
+      categoryCounts,
+      totalFiltered: filteredOffers.length,
+      offers: filteredOffers,
+    },
+  };
+}
+
+async function offers({forceFresh = false, searchParams = null} = {}) {
   if (!directDb.enabled && !base) {
-    return {status: 200, body: {mode: 'demo', fetchedAt: new Date().toISOString(), rejected: 0, blocked: 0, amazon: amazonConfig, offers: demoSnapshot()}};
+    const demoOffers = demoSnapshot(Date.now(), freshnessHours);
+    const demoRes = {
+      status: 200,
+      body: {
+        mode: 'demo',
+        fetchedAt: new Date().toISOString(),
+        freshnessHours,
+        rejected: 0,
+        blocked: 0,
+        amazon: publicAmazonConfig,
+        offers: demoOffers,
+      },
+    };
+    return finalizeOffersResponse(demoRes, searchParams);
+  }
+  const {hasFilters} = parseOfferQueryParams(searchParams);
+  if (!directDb.enabled && base && hasFilters) {
+    try {
+      const upstreamFiltered = await fetchUpstream(searchParams);
+      return finalizeOffersResponse(upstreamFiltered, searchParams);
+    } catch (error) {
+      console.warn('Achô: falha na consulta filtrada upstream, aplicando filtro no cache —', error.message);
+    }
   }
   const age = cache ? Date.now() - cache.at : Infinity;
+  let baseRes;
   if (!forceFresh && age < cacheMs) {
-    return cache.value;
-  }
-  if (!forceFresh && cache && age < staleMaxMs) {
+    baseRes = cache.value;
+  } else if (!forceFresh && cache && age < staleMaxMs) {
     void refreshOffers(); // stale-while-revalidate: entrega cache imediato e revalida em segundo plano
-    return cache.value;
+    baseRes = cache.value;
+  } else {
+    baseRes = await refreshOffers();
   }
-  return refreshOffers();
+  return finalizeOffersResponse(baseRes, searchParams);
 }
 
 let collectInflight = null;
@@ -170,13 +257,22 @@ let lastCollectionSummary = null;
 
 function summarizeCollection(payload, durationMs) {
   const statuses = Array.isArray(payload?.storeStatuses) ? payload.storeStatuses : [];
+  const stores = statuses.map(s => ({
+    retailer: s.retailer || null,
+    status: s.status || 'UNKNOWN',
+    mode: s.mode || null,
+    returned: Number(s.offersReturned ?? s.returnedCount ?? 0),
+    latencyMs: Number(s.latencyMs ?? 0),
+    error: s.message || s.errorMessage || null,
+  }));
   return {
     collected: Number(payload?.totalReturned ?? payload?.offers?.length ?? 0),
     approved: payload?.filterDispatch?.approvedCount ?? null,
     rejected: payload?.filterDispatch?.rejectedCount ?? null,
     dispatchStatus: payload?.filterDispatch?.status ?? null,
-    storesOk: statuses.filter(s => s.status === 'SUCCESS').length,
-    storesTotal: statuses.length,
+    storesOk: stores.filter(s => s.status === 'SUCCESS').length,
+    storesTotal: stores.length,
+    stores,
     durationMs,
   };
 }
@@ -208,6 +304,14 @@ async function runCollect({termo = '', force = false} = {}) {
       if (!res.ok) throw Error('search HTTP ' + res.status);
       const payload = await res.json().catch(() => ({}));
       lastCollectionSummary = summarizeCollection(payload, Date.now() - startedAt);
+      console.info('Achô: coleta concluída —', JSON.stringify({
+        collected: lastCollectionSummary.collected,
+        approved: lastCollectionSummary.approved,
+        rejected: lastCollectionSummary.rejected,
+        storesOk: lastCollectionSummary.storesOk,
+        storesTotal: lastCollectionSummary.storesTotal,
+        stores: lastCollectionSummary.stores.map(s => `${s.retailer}:${s.status}(${s.returned})`),
+      }));
       lastCollectAt = Date.now();
       cache = null;
       const latest = await offers({forceFresh: true});
@@ -284,7 +388,7 @@ async function resolveSiteStripeLink(rawInput) {
     }
   }
 
-  const finalUrl = buildAmazonSiteStripeUrl(effectiveInput, amazonConfig.partnerTag);
+  const finalUrl = buildAmazonSiteStripeUrl(effectiveInput, serverAmazonTag);
   const asin = extractAmazonAsin(effectiveInput) || extractAmazonAsin(finalUrl);
   const finalClassification = classifyAmazonInput(effectiveInput);
   const label = finalClassification.kind === 'search' ? input : (asin ? `Produto Amazon ${asin}` : '');
@@ -297,12 +401,28 @@ async function resolveSiteStripeLink(rawInput) {
       kind: asin ? 'product' : finalClassification.kind,
       asin: asin || null,
       resolvedFromShortLink,
-      partnerTag: amazonConfig.partnerTag,
       url: finalUrl,
       shareText: share.text,
       whatsappUrl: share.whatsappUrl,
     },
   };
+}
+
+async function resolveAmazonGoRedirect(searchParams) {
+  const shortcut = searchParams.get('shortcut');
+  if (shortcut) {
+    const found = amazonSiteStripeShortcuts(serverAmazonTag).find(s => s.id === shortcut);
+    if (found) return {status: 302, location: found.url};
+  }
+  const input = (searchParams.get('input') ?? searchParams.get('q') ?? '').trim().slice(0, 600);
+  if (!input) {
+    return {status: 302, location: buildAmazonSiteStripeUrl('', serverAmazonTag)};
+  }
+  const resolved = await resolveSiteStripeLink(input);
+  if (resolved.status !== 200 || !resolved.body?.url) {
+    return {status: resolved.status || 400, error: resolved.body?.error || 'Entrada Amazon inválida'};
+  }
+  return {status: 302, location: resolved.body.url};
 }
 
 const RATE_WINDOW_MS = 60_000;
@@ -416,6 +536,19 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
+    if (path === '/api/amazon/go') {
+      const go = await resolveAmazonGoRedirect(url.searchParams);
+      if (go.status === 302 && go.location) {
+        res.writeHead(302, {'Location': go.location, 'Cache-Control': 'no-store'});
+        return res.end();
+      }
+      return sendResponse(req, res, {
+        status: go.status || 400,
+        contentType: 'application/json',
+        cacheControl: 'no-store',
+        body: JSON.stringify({ok: false, error: go.error || 'Entrada inválida'}),
+      });
+    }
     if (path === '/health') {
       return sendResponse(req, res, {
         status: 200,
@@ -426,7 +559,8 @@ const server = http.createServer(async (req, res) => {
           mode: (directDb.enabled || base) ? 'live' : 'demo',
           fastDbConnected: directDb.enabled,
           searchConnected: Boolean(searchCollectUrl),
-          amazon: amazonConfig,
+          freshnessHours,
+          amazon: publicAmazonConfig,
           refreshPolicy: {
             onLoad: true,
             intervalMinutes: Math.round(autoCollectIntervalMs / 60000),
@@ -436,7 +570,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (path === '/api/offers') {
-      const {status, body} = await offers();
+      const {status, body} = await offers({searchParams: url.searchParams});
       if (searchCollectUrl && !collectInflight && (!lastCollectAt || Date.now() - lastCollectAt >= autoCollectIntervalMs)) {
         void runCollect({force: true}); // se requisitado após 30 min sem atualização, reabastece em segundo plano
       }

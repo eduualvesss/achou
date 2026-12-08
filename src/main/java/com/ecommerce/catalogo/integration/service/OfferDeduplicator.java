@@ -2,6 +2,7 @@ package com.ecommerce.catalogo.integration.service;
 
 import com.ecommerce.catalogo.integration.config.IntegrationProperties;
 import com.ecommerce.catalogo.integration.model.UnifiedOffer;
+import com.ecommerce.catalogo.integration.util.CryptoSigningUtils;
 import org.springframework.stereotype.Component;
 
 import java.text.Normalizer;
@@ -71,11 +72,11 @@ public class OfferDeduplicator {
         int totalRaw = rawOffers.size();
         int intraRemoved = 0;
 
-        // Nível 1: Deduplicação intra-loja no lote (retailer + externalId)
+        // Nível 1: Deduplicação intra-loja no lote (retailer + externalId + hash da urlAffiliate)
         Map<String, UnifiedOffer> uniqueIntraStore = new LinkedHashMap<>();
         for (UnifiedOffer offer : rawOffers) {
             UnifiedOffer enriched = ensureCanonicalSku(offer);
-            String storeKey = enriched.retailer().name() + ":" + enriched.externalId();
+            String storeKey = intraStoreKey(enriched);
             UnifiedOffer existing = uniqueIntraStore.get(storeKey);
             if (existing == null) {
                 uniqueIntraStore.put(storeKey, enriched);
@@ -87,10 +88,15 @@ public class OfferDeduplicator {
             }
         }
 
-        // Nível 2: Agrupamento / Deduplicação entre lojas por skuCanonical
+        // Nível 2: Agrupamento / Deduplicação entre lojas apenas por EAN/GTIN verificado ("EAN-...").
+        // Ofertas sem EAN mantêm chave por (retailer, externalId, hash urlAffiliate) para não colapsar títulos semelhantes.
         Map<String, List<UnifiedOffer>> byCanonical = new LinkedHashMap<>();
         for (UnifiedOffer offer : uniqueIntraStore.values()) {
-            byCanonical.computeIfAbsent(offer.skuCanonical(), k -> new ArrayList<>()).add(offer);
+            String sku = offer.skuCanonical();
+            String groupKey = (sku != null && sku.startsWith("EAN-"))
+                    ? sku
+                    : intraStoreKey(offer);
+            byCanonical.computeIfAbsent(groupKey, k -> new ArrayList<>()).add(offer);
         }
 
         int crossStoreGroupsMatched = (int) byCanonical.values().stream().filter(list -> list.size() > 1).count();
@@ -171,6 +177,12 @@ public class OfferDeduplicator {
 
     public void clearCache() {
         seenContentHashes.clear();
+    }
+
+    private static String intraStoreKey(UnifiedOffer offer) {
+        String rawUrl = offer.urlAffiliate() == null ? "" : offer.urlAffiliate().trim();
+        String urlHash = rawUrl.isEmpty() ? "NO_URL" : CryptoSigningUtils.sha256HexLower(rawUrl);
+        return offer.retailer().name() + ":" + offer.externalId() + ":" + urlHash;
     }
 
     private UnifiedOffer ensureCanonicalSku(UnifiedOffer offer) {

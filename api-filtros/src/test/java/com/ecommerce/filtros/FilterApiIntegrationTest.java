@@ -423,6 +423,101 @@ class FilterApiIntegrationTest {
                 });
     }
 
+    @Test
+    @Order(4)
+    void deveFiltrarOrdenarPorNovidadePrecoScoreCupomECategoriaPreservandoCriadoEm() throws Exception {
+        Instant t0 = Instant.now();
+        UnifiedOfferDto laptop = new UnifiedOfferDto(
+                UUID.randomUUID().toString(), RetailerId.ACER, "VTEX_PUBLIC_API", DataSourceMode.REAL,
+                "QRY-NOTE-1", null, "SKU-NOTE", "Notebook Gamer Predator Helios",
+                "https://br-store.acer.com/p/1", "https://br-store.acer.com/p/1?utm_source=acho",
+                "https://br-store.acer.com/1.jpg",
+                new UnifiedOfferDto.Pricing("BRL", new BigDecimal("5999.00"), new BigDecimal("7999.00"),
+                        new BigDecimal("2000.00"), new BigDecimal("25.00"), null, null, false, BigDecimal.ZERO),
+                null,
+                new UnifiedOfferDto.Category(null, "computadores"),
+                new UnifiedOfferDto.Rating(new BigDecimal("4.8"), 120, 300),
+                new UnifiedOfferDto.Seller("ACER", "Acer Oficial", true, "OFFICIAL_STORE"),
+                new UnifiedOfferDto.Shipping(false, null, "OFFICIAL_STORE"),
+                new UnifiedOfferDto.Stock(true, 10),
+                new UnifiedOfferDto.Timestamps(t0, t0.plusSeconds(21600)),
+                "sha256:qry1"
+        );
+        UnifiedOfferDto ssdWithCoupon = new UnifiedOfferDto(
+                UUID.randomUUID().toString(), RetailerId.KABUM, "KABUM_PUBLIC_CATALOG", DataSourceMode.REAL,
+                "QRY-SSD-2", null, "SKU-SSD", "SSD NVMe 1TB Kingston",
+                "https://www.kabum.com.br/produto/2", "https://www.kabum.com.br/produto/2?utm_source=acho",
+                "https://images.kabum.com.br/2.jpg",
+                new UnifiedOfferDto.Pricing("BRL", new BigDecimal("349.00"), new BigDecimal("699.00"),
+                        new BigDecimal("350.00"), new BigDecimal("50.07"), null, null, false, BigDecimal.ZERO),
+                new UnifiedOfferDto.Coupon("SSD20", "Cupom SSD20", new BigDecimal("20.00"), "FIXED", t0.plusSeconds(3600)),
+                new UnifiedOfferDto.Category(null, "informatica"),
+                new UnifiedOfferDto.Rating(new BigDecimal("4.9"), 800, 2000),
+                new UnifiedOfferDto.Seller("KABUM", "KaBuM! Oficial", true, "OFFICIAL_STORE"),
+                new UnifiedOfferDto.Shipping(true, BigDecimal.ZERO, "OFFICIAL_STORE"),
+                new UnifiedOfferDto.Stock(true, 30),
+                new UnifiedOfferDto.Timestamps(t0, t0.plusSeconds(21600)),
+                "sha256:qry2"
+        );
+
+        mockMvc.perform(post("/api/v1/filter/offers:evaluate-batch")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .header("X-Idempotency-Key", "idem-qry-1-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new FilterBatchRequest(
+                                "batch-qry-1-" + UUID.randomUUID(), t0, "catalogo-promocoes",
+                                List.of(laptop, ssdWithCoupon), false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.approved").value(2));
+
+        var firstSave = ofertaRepository.findByIdLojaAndIdExterno("ACER", "QRY-NOTE-1").orElseThrow();
+        Instant initialCreatedAt = firstSave.getCriadoEm();
+        Instant initialUpdatedAt = firstSave.getAtualizadoEm();
+        assertThat(initialCreatedAt).isNotNull();
+        assertThat(firstSave.getCategoriaCanonica()).isEqualTo("computadores");
+
+        // Reenvio identico (mesmo hash/preco/cupom) nao deve avancar atualizadoEm nem alterar criadoEm
+        mockMvc.perform(post("/api/v1/filter/offers:evaluate-batch")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .header("X-Idempotency-Key", "idem-qry-2-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new FilterBatchRequest(
+                                "batch-qry-2-" + UUID.randomUUID(), t0.plusSeconds(60), "catalogo-promocoes",
+                                List.of(laptop), false))))
+                .andExpect(status().isOk());
+
+        var afterIdentical = ofertaRepository.findByIdLojaAndIdExterno("ACER", "QRY-NOTE-1").orElseThrow();
+        assertThat(afterIdentical.getCriadoEm()).isEqualTo(initialCreatedAt);
+        assertThat(afterIdentical.getAtualizadoEm()).isEqualTo(initialUpdatedAt);
+
+        // Filtros combinados + sort
+        mockMvc.perform(get("/api/v1/filter/offers")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .param("status", "APPROVED")
+                        .param("onlyWithCoupon", "true")
+                        .param("onlyFreeShipping", "true")
+                        .param("category", "informatica,computadores")
+                        .param("retailer", "KABUM,ACER")
+                        .param("minPrice", "100")
+                        .param("maxPrice", "1000")
+                        .param("sort", "price_asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].externalId").value("QRY-SSD-2"))
+                .andExpect(jsonPath("$.content[0].canonicalCategory").value("informatica"))
+                .andExpect(jsonPath("$.content[0].couponCode").value("SSD20"))
+                .andExpect(jsonPath("$.content[0].createdAt").isNotEmpty());
+
+        mockMvc.perform(get("/api/v1/filter/offers")
+                        .header("X-Internal-Api-Key", "secret-filter-test-key")
+                        .param("retailer", "KABUM,ACER")
+                        .param("category", "informatica,computadores")
+                        .param("sort", "price_desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].externalId").value("QRY-NOTE-1"))
+                .andExpect(jsonPath("$.content[1].externalId").value("QRY-SSD-2"));
+    }
+
     private UnifiedOfferDto sampleRealOffer(
             String externalId,
             BigDecimal currentPrice,

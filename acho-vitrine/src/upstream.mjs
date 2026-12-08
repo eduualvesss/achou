@@ -1,5 +1,5 @@
-const DEFAULT_FILTER_QUERY = '/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&size=150';
-const DEFAULT_SEARCH_COLLECT_PATH = '/ofertas/coletar-e-filtrar?limite=12';
+const DEFAULT_FILTER_QUERY = '/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&sort=recent&size=200';
+const DEFAULT_SEARCH_COLLECT_PATH = '/ofertas/coletar-e-filtrar?limite=50';
 
 function parseBoundedMs(raw, fallback, min) {
   const parsed = Number(raw ?? fallback);

@@ -88,7 +88,7 @@
         <h2 id="amazonStripTitle">SiteStripe do Achô · Busque ou cole um produto da Amazon</h2>
         <span class="amazon-share-pill">Compartilhamento ativo</span>
       </div>
-      <p class="amazon-disclaimer">Vai comprar algo na Amazon? Busque aqui ou cole o link do produto (<code id="amazonTagCode">achoupromo0f-20</code>) para gerar seu link de apoio — você paga o mesmo preço e ajuda o Achô.</p>
+      <p class="amazon-disclaimer">Vai comprar algo na Amazon? Busque aqui ou cole o link do produto para gerar seu link de apoio — você paga o mesmo preço e ajuda o Achô.</p>
     </div>
     <form id="amazonForm" class="amazon-form">
       <label class="amazon-input-wrap" for="amazonQuery">
@@ -109,7 +109,7 @@
         <code id="amazonPreviewUrl" class="amazon-preview-url"></code>
       </div>
       <div class="amazon-preview-actions">
-        <a id="amazonPreviewOpen" class="btn btn-lime" href="https://www.amazon.com.br/gp/goldbox?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+        <a id="amazonPreviewOpen" class="btn btn-lime" href="/api/amazon/go?shortcut=deals" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
         <button id="amazonPreviewCopy" class="btn btn-outline" type="button">Copiar link</button>
         <a id="amazonPreviewWa" class="btn btn-outline wa-wide" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
       </div>
@@ -132,7 +132,8 @@
       </div>
       <div class="filter-body" id="filterBody">
         <div class="filter-inner">
-          <label class="field"><span class="field-label">Loja</span><span class="select"><select id="store"></select></span></label>
+          <div class="field"><span class="field-label">Lojas</span><div id="storeList" class="store-checks" role="group" aria-label="Filtrar por lojas"></div></div>
+          <div class="field"><span class="field-label">Faixa de preço (R$)</span><div class="price-range"><input id="minPrice" type="number" min="0" step="1" placeholder="Mín" aria-label="Preço mínimo em reais"><span class="sep">–</span><input id="maxPrice" type="number" min="0" step="1" placeholder="Máx" aria-label="Preço máximo em reais"></div></div>
           <label class="field"><span class="field-label">Tipo de oferta</span><span class="select"><select id="type"></select></span></label>
           <label class="field"><span class="field-label">Risco</span><span class="select"><select id="risk"></select></span></label>
           <label class="field"><span class="field-label">Desconto mínimo <output id="discountValue">0%</output></span><input id="discount" type="range" min="0" max="90" step="5" value="0"></label>
@@ -151,10 +152,12 @@
           <h2 id="heading">Ofertas selecionadas</h2>
           <p id="total" class="total" aria-live="polite"><span class="sk sk-line w-140"></span></p>
         </div>
-        <label class="field sort"><span class="field-label">Ordenar</span><span class="select"><select id="sort"><option value="heat">Mais quentes</option><option value="price">Menor preço</option><option value="discount">Maior desconto</option><option value="recent">Mais recentes</option></select></span></label>
+        <label class="field sort"><span class="field-label">Ordenar</span><span class="select"><select id="sort"><option value="recent" selected>Mais recentes</option><option value="score">Destaque</option><option value="price_asc">Menor preço</option><option value="price_desc">Maior preço</option><option value="discount">Maior desconto</option></select></span></label>
       </div>
       <div class="toolbar">
         <button id="hot" class="chip chip-hot" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4 0-7-2.7-7-6.5 0-3.4 2.5-5.3 3.5-8.5 1.6 1.4 2.4 3 2.5 4.5C12.5 9 13.5 6.5 13 3c3.5 2.3 6 6.3 6 11 0 4-3 7-7 7z"/></svg> Só ofertas quentes</button>
+        <button id="onlyWithCoupon" class="chip chip-toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V6h18v3a3 3 0 0 0 0 6v3H3v-3a3 3 0 0 0 0-6z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg> Só com cupom</button>
+        <button id="onlyFreeShipping" class="chip chip-toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg> Frete grátis</button>
         <div id="active" class="active-filters" aria-label="Filtros ativos"></div>
       </div>
       <div id="cards" class="cards" aria-busy="true">

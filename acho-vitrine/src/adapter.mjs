@@ -11,7 +11,7 @@
 // Cada registro é validado individualmente: inválidos são descartados e contados
 // (`rejected`) e ofertas reprovadas/expiradas pelo filtro antifraude nunca são
 // exibidas (`blocked`), em vez de derrubar a vitrine inteira.
-import {validOffer, risks} from '../public/domain.js';
+import {validOffer, risks, filterOffers} from '../public/domain.js';
 
 const has = v => v !== undefined && v !== null && v !== '';
 const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? undefined : v[k]), o);
@@ -44,38 +44,100 @@ export function storeName(v) {
   return retailers[plain(t).toUpperCase().replace(/[\s-]+/g, '_')] || t;
 }
 
-// Categorias canônicas acentuadas: "ELETRONICOS", "eletronicos" e "Eletrônicos" viram a mesma categoria.
-const categoryNames = {ELETRONICOS: 'Eletrônicos', ELETRODOMESTICOS: 'Eletrodomésticos', ELETROPORTATEIS: 'Eletroportáteis', INFORMATICA: 'Informática', HARDWARE: 'Informática', IMPORTADOS: 'Importados', CELULARES: 'Celulares', CELULARES_E_SMARTPHONES: 'Celulares e smartphones', SMARTPHONES: 'Smartphones', GAMES: 'Games', CASA: 'Casa', CASA_E_DECORACAO: 'Casa e decoração', MOVEIS: 'Móveis', MODA: 'Moda', CALCADOS: 'Calçados', BELEZA: 'Beleza', BELEZA_E_PERFUMARIA: 'Beleza e perfumaria', SAUDE: 'Saúde', ESPORTES: 'Esportes', ESPORTE_E_LAZER: 'Esporte e lazer', BRINQUEDOS: 'Brinquedos', BEBES: 'Bebês', PET: 'Pet', PET_SHOP: 'Pet shop', LIVROS: 'Livros', AUTOMOTIVO: 'Automotivo', FERRAMENTAS: 'Ferramentas', MERCADO: 'Mercado', SUPERMERCADO: 'Supermercado', AUDIO: 'Áudio', TV_E_VIDEO: 'TV e vídeo', CAMERAS: 'Câmeras', ACESSORIOS: 'Acessórios', OUTROS: 'Outros'};
-const genericConnectorCategories = new Set(['GERAL', 'MLB_CATALOGO', 'AMAZON_BR', 'VAREJO_NACIONAL']);
+// Taxonomia oficial de 13 categorias (slug kebab-case -> rótulo em PT-BR).
+export const CATEGORY_TAXONOMY = {
+  tecnologia: 'Tecnologia',
+  informatica: 'Informática',
+  computadores: 'Computadores',
+  'celulares-e-smartphones': 'Celulares e smartphones',
+  games: 'Games',
+  eletrodomesticos: 'Eletrodomésticos',
+  'casa-e-decoracao': 'Casa e decoração',
+  'audio-e-video': 'Áudio e vídeo',
+  moda: 'Moda',
+  beleza: 'Beleza',
+  'esporte-e-lazer': 'Esporte e lazer',
+  ferramentas: 'Ferramentas',
+  outros: 'Outros',
+};
+
+const categoryAliases = {
+  TECNOLOGIA: 'tecnologia',
+  ELETRONICOS: 'tecnologia',
+  CAMERAS: 'tecnologia',
+  INFORMATICA: 'informatica',
+  HARDWARE: 'informatica',
+  PERIFERICOS: 'informatica',
+  ACESSORIOS: 'informatica',
+  COMPUTADORES: 'computadores',
+  NOTEBOOKS: 'computadores',
+  CELULARES: 'celulares-e-smartphones',
+  SMARTPHONES: 'celulares-e-smartphones',
+  CELULARES_E_SMARTPHONES: 'celulares-e-smartphones',
+  GAMES: 'games',
+  ELETRODOMESTICOS: 'eletrodomesticos',
+  ELETROPORTATEIS: 'eletrodomesticos',
+  CASA: 'casa-e-decoracao',
+  CASA_E_DECORACAO: 'casa-e-decoracao',
+  MOVEIS: 'casa-e-decoracao',
+  AUDIO: 'audio-e-video',
+  TV_E_VIDEO: 'audio-e-video',
+  AUDIO_E_VIDEO: 'audio-e-video',
+  MODA: 'moda',
+  CALCADOS: 'moda',
+  BELEZA: 'beleza',
+  BELEZA_E_PERFUMARIA: 'beleza',
+  SAUDE: 'beleza',
+  ESPORTES: 'esporte-e-lazer',
+  ESPORTE_E_LAZER: 'esporte-e-lazer',
+  FERRAMENTAS: 'ferramentas',
+  OUTROS: 'outros',
+};
+
+const genericConnectorCategories = new Set(['GERAL', 'MLB_CATALOGO', 'AMAZON_BR', 'VAREJO_NACIONAL', 'IMPORTADOS']);
 const titleCategoryHints = [
-  [/\b(smartphone|celular|iphone|galaxy|redmi|motorola|xiaomi|moto\s?g)\b/, 'Celulares'],
-  [/\b(fone|jbl|caixa de som|headset|earbuds|airpods|soundbar|microfone)\b/, 'Áudio'],
-  [/\b(smart\s?tv|oled|qled|televisor|tv\s+\d+)\b/, 'TV e vídeo'],
-  [/\b(notebook|monitor|ssd|teclado|mouse|placa de video|rtx|ryzen|processador|memoria ram|roteador)\b/, 'Informática'],
-  [/\b(console|playstation|ps5|xbox|nintendo|switch|controle)\b/, 'Games'],
-  [/\b(air\s?fryer|cafeteira|aspirador|fritadeira|liquidificador|batedeira|robo aspirador)\b/, 'Eletroportáteis'],
+  [/\b(smartphone|celular|iphone|galaxy\s?[sazm]\d*|motorola|moto\s?g|edge|razr|redmi|xiaomi)\b/, 'celulares-e-smartphones'],
+  [/\b(console|playstation|ps5|ps4|xbox|nintendo|switch|rog\s?ally|retroid|controle|gamepad)\b/, 'games'],
+  [/\b(notebook|macbook|chromebook|ultrabook|desktop|pc\s?gamer|predator|aspire)\b/, 'computadores'],
+  [/\b(fone|jbl|caixa de som|headset|earbuds|airpods|soundbar|microfone|smart\s?tv|oled|qled|televisor|fire\s?tv|tv\s+\d+)\b/, 'audio-e-video'],
+  [/\b(monitor|ssd|nvme|teclado|mouse|placa de video|rtx|rx\s?\d+|ryzen|processador|memoria ram|roteador|fonte\s)\b/, 'informatica'],
+  [/\b(air\s?fryer|cafeteira|aspirador|fritadeira|liquidificador|batedeira|geladeira|lavadora|fogao|micro-?ondas|ar-?condicionado)\b/, 'eletrodomesticos'],
+  [/\b(kindle|echo\s?(dot|pop|show)|alexa|smartwatch|tablet|galaxy tab|ipad|drone|projetor)\b/, 'tecnologia'],
+  [/\b(furadeira|parafusadeira|serra|esmerilhadeira|multimetro|ferramenta)\b/, 'ferramentas'],
+  [/\b(bicicleta|esteira|camping|garrafa termica|stanley|esporte|fitness)\b/, 'esporte-e-lazer'],
+  [/\b(skincare|perfume|secador|chapinha|barbeador|beleza|protetor solar)\b/, 'beleza'],
+  [/\b(tenis|sapato|camiseta|jaqueta|mochila|calcado)\b/, 'moda'],
+  [/\b(colchao|travesseiro|sofa|mesa|cadeira|luminaria|decoracao|casa)\b/, 'casa-e-decoracao'],
 ];
 
-function inferCategoryFromTitle(title) {
-  if (!title) return 'Outros';
+function inferCategorySlugFromTitle(title) {
+  if (!title) return 'outros';
   const norm = plain(title).toLowerCase();
-  for (const [re, cat] of titleCategoryHints) {
-    if (re.test(norm)) return cat;
+  for (const [re, catSlug] of titleCategoryHints) {
+    if (re.test(norm)) return catSlug;
   }
-  return 'Outros';
+  return 'outros';
 }
 
-// "CELULARES_E_SMARTPHONES" → "Celulares e smartphones"; códigos internos genéricos viram categoria inferida pelo título.
-function prettyCategory(v, title) {
+export function resolveCategory(v, title) {
   const t = text(v);
-  if (!t) return inferCategoryFromTitle(title);
-  const key = plain(t).toUpperCase().replace(/[\s-]+/g, '_');
-  if (genericConnectorCategories.has(key)) return inferCategoryFromTitle(title);
-  const known = categoryNames[key];
-  if (known) return known;
-  if (!/^[A-Z0-9_\s-]+$/.test(t)) return t;
-  const s = t.replace(/[_-]+/g, ' ').toLowerCase().trim();
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  let catSlug;
+  if (!t) {
+    catSlug = inferCategorySlugFromTitle(title);
+  } else {
+    const key = plain(t).toUpperCase().replace(/[\s-]+/g, '_');
+    const dashed = plain(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (genericConnectorCategories.has(key)) {
+      catSlug = inferCategorySlugFromTitle(title);
+    } else if (CATEGORY_TAXONOMY[dashed]) {
+      catSlug = dashed;
+    } else if (categoryAliases[key]) {
+      catSlug = categoryAliases[key];
+    } else {
+      catSlug = inferCategorySlugFromTitle(t) !== 'outros' ? inferCategorySlugFromTitle(t) : inferCategorySlugFromTitle(title);
+    }
+  }
+  return {slug: catSlug, label: CATEGORY_TAXONOMY[catSlug] || 'Outros'};
 }
 
 const riskAliases = {LOW: 'BAIXO', BAIXA: 'BAIXO', MEDIUM: 'MODERADO', MEDIO: 'MODERADO', MODERADA: 'MODERADO', HIGH: 'ALTO', ALTA: 'ALTO', UNKNOWN: 'INDETERMINADO', DESCONHECIDO: 'INDETERMINADO'};
@@ -95,10 +157,23 @@ function isoDate(v) {
   return Number.isFinite(t) ? new Date(t).toISOString() : undefined;
 }
 
+export function computeFreshnessBadge({createdAt, updatedAt, nowMs = Date.now(), freshnessHours = 24}) {
+  const windowMs = Math.max(1, Number(freshnessHours) || 24) * 3600000;
+  const createdMs = createdAt ? Date.parse(createdAt) : NaN;
+  const updatedMs = updatedAt ? Date.parse(updatedAt) : NaN;
+  if (Number.isFinite(createdMs) && nowMs - createdMs >= -60000 && nowMs - createdMs <= windowMs) {
+    return 'NOVO';
+  }
+  if (Number.isFinite(updatedMs) && nowMs - updatedMs >= -60000 && nowMs - updatedMs <= windowMs) {
+    return Number.isFinite(createdMs) ? 'ATUALIZADO' : 'NOVO';
+  }
+  return null;
+}
+
 const fmt = n => n.toLocaleString('pt-BR', {maximumFractionDigits: 1});
 
 /**
- * Risco a partir dos critérios auditáveis do próprio back-end (regra documentada no README):
+ * Risco a partir dos critérios auditáveis do próprio back-end:
  *  - APPROVED + desconto real verificado pelo histórico                          → BAIXO
  *  - APPROVED + loja oficial verificada pelo varejo e aprovada pelo Achô (REAL)   → BAIXO
  *  - APPROVED sem histórico, vendedor não oficial e sinais fracos de confiança
@@ -114,7 +189,7 @@ function deriveRisk(status, x) {
   if (x.rating) facts.push(`Nota ${fmt(x.rating)} de 5${x.reviews ? ` em ${x.reviews.toLocaleString('pt-BR')} avaliações` : ''}.`);
   const score = x.qualityScore !== undefined ? ` (nota de qualidade ${Math.round(x.qualityScore)}/100)` : '';
   if (status === 'APPROVED' && x.siteStripe && !x.sandbox)
-    return {risk: 'BAIXO', reason: [`Seleção oficial Amazon Brasil com link SiteStripe (achoupromo0f-20) aprovada no filtro do Achô${score}. Confirme preço e disponibilidade atualizados diretamente na Amazon.`, ...facts].join(' ')};
+    return {risk: 'BAIXO', reason: [`Seleção oficial Amazon Brasil com link SiteStripe aprovada no filtro do Achô${score}. Confirme preço e disponibilidade atualizados diretamente na Amazon.`, ...facts].join(' ')};
   if (status === 'APPROVED' && x.discountVerified)
     return {risk: 'BAIXO', reason: [`Aprovada pelo filtro antifraude${score}. Desconto real${x.realDiscount ? ` de ${fmt(x.realDiscount)}%` : ''} confirmado pelo histórico de preços.`, ...facts].join(' ')};
   if (status === 'APPROVED' && x.officialStore && !x.sandbox)
@@ -139,7 +214,7 @@ function deriveRisk(status, x) {
 }
 
 /** Converte um registro de qualquer formato aceito. Retorna null, ou {blocked:true} para reprovadas/expiradas. */
-export function adaptOffer(raw, fetchedAt = new Date().toISOString()) {
+export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const status = text(pick(raw, ['filterStatus', 'status', 'statusFiltro']))?.toUpperCase();
   if (status === 'REJECTED' || status === 'EXPIRED') return {blocked: true};
@@ -156,6 +231,7 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString()) {
   const rawId = pick(raw, ['id', 'internalId', 'codigo', '_id', 'uuid']);
   const couponCode = text(pick(raw, ['couponCode', 'coupon.code', 'codigoCupom', 'cupom']));
   const international = bool(pick(raw, ['international', 'isInternational', 'pricing.isInternational', 'internacional']));
+  const inStockVal = bool(pick(raw, ['inStock', 'emEstoque', 'stock.inStock']));
 
   // Dados extras opcionais: alimentam a mensagem atrativa e os detalhes.
   const x = {
@@ -196,19 +272,35 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString()) {
   const fallbackOriginal = x.medianPrice30d > price ? x.medianPrice30d : price;
   const originalPrice = Number.isFinite(explicitOriginal) && explicitOriginal > 0 ? explicitOriginal : fallbackOriginal;
 
+  const cat = resolveCategory(pick(raw, ['category.canonicalCategory', 'canonicalCategory', 'categoriaCanonica', 'categorySlug', 'category', 'categoria']), title);
+  const createdAt = isoDate(pick(raw, ['createdAt', 'criadoEm', 'criado_em', 'insertedAt']));
+  const updatedAt = isoDate(pick(raw, ['updatedAt', 'atualizadoEm', 'evaluatedAt', 'avaliadoEm', 'timestamps.collectedAt', 'collectedAt', 'coletadoEm', 'dataAtualizacao', 'updated_at', 'dataColeta', 'createdAt'])) || fetchedAt;
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : (Date.parse(fetchedAt) || Date.now());
+  const freshnessHours = options.freshnessHours ?? 24;
+  const explicitBadge = raw.freshnessBadge === 'NOVO' || raw.freshnessBadge === 'ATUALIZADO' || raw.freshnessBadge === null
+    ? raw.freshnessBadge
+    : undefined;
+  const freshnessBadge = explicitBadge !== undefined
+    ? explicitBadge
+    : computeFreshnessBadge({createdAt, updatedAt, nowMs, freshnessHours});
+
   return {
     id: has(rawId) ? String(rawId) : store && (externalId || title) ? slug(store + '-' + (externalId || title)) : undefined,
     title,
     store,
-    category: prettyCategory(pick(raw, ['category.canonicalCategory', 'canonicalCategory', 'categoriaCanonica', 'category', 'categoria']), title) || 'Outros',
-    type: text(pick(raw, ['type', 'tipo', 'tipoOferta', 'tipo_oferta', 'offerType'])) || (couponCode ? 'Cupom' : isSiteStripe ? 'SiteStripe Amazon' : international ? 'Internacional' : 'Desconto direto'),
+    category: cat.label,
+    categorySlug: cat.slug,
+    type: text(pick(raw, ['type', 'tipo', 'tipoOferta', 'tipo_oferta', 'offerType'])) || ((couponCode || x.couponValue > 0) ? 'Cupom' : isSiteStripe ? 'SiteStripe Amazon' : international ? 'Internacional' : 'Desconto direto'),
     originalPrice,
     price,
     risk: has(explicitRisk) ? normalizeRisk(explicitRisk) : derived.risk,
     riskReason: text(pick(raw, ['riskReason', 'justificativaRisco', 'justificativa', 'motivoRisco', 'motivo'])) || derived.reason,
     heat: Number.isFinite(heat) ? Math.max(0, Math.min(100, heat)) : 0,
-    updatedAt: isoDate(pick(raw, ['updatedAt', 'atualizadoEm', 'evaluatedAt', 'avaliadoEm', 'timestamps.collectedAt', 'collectedAt', 'coletadoEm', 'dataAtualizacao', 'updated_at', 'dataColeta', 'createdAt'])) || fetchedAt,
+    ...(createdAt ? {createdAt} : {}),
+    updatedAt,
     expiresAt: isoDate(pick(raw, ['expiresAt', 'timestamps.expiresAt', 'expiraEm', 'validade', 'dataExpiracao', 'expires_at'])) ?? null,
+    freshnessBadge,
+    inStock: inStockVal !== undefined ? inStockVal : true,
     url: text(pick(raw, ['url', 'urlAffiliate', 'urlAfiliado', 'urlOriginal', 'link', 'linkLoja', 'urlProduto', 'productUrl'])) ?? null,
     imageUrl: text(pick(raw, ['imageUrl', 'urlImagem', 'imagem', 'imagemUrl', 'image', 'thumbnail', 'foto'])) ?? null,
     ...x,
@@ -224,16 +316,69 @@ export function extractList(data, depth = 0) {
 }
 
 /** Retorna {offers, rejected, blocked} ou null quando a resposta não contém lista alguma. */
-export function normalizeOffers(data, fetchedAt = new Date().toISOString()) {
+export function normalizeOffers(data, fetchedAt = new Date().toISOString(), options = {}) {
   const list = extractList(data);
   if (!list) return null;
   const seen = new Set(), offers = [];
   let rejected = 0, blocked = 0;
   for (const raw of list) {
-    const o = adaptOffer(raw, fetchedAt);
+    const o = adaptOffer(raw, fetchedAt, options);
     if (o?.blocked) blocked++;
     else if (o && validOffer(o) && !seen.has(o.id)) { seen.add(o.id); offers.push(o); }
     else rejected++;
   }
   return {offers, rejected, blocked};
+}
+
+function splitParamTokens(raw) {
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : [raw];
+  const out = [];
+  for (const item of arr) {
+    for (const part of String(item).split(',')) {
+      const trimmed = part.trim();
+      if (trimmed) out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function parseBoolParam(raw, fallback = false) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const s = String(raw).trim().toLowerCase();
+  if (s === 'true' || s === '1') return true;
+  if (s === 'false' || s === '0') return false;
+  return fallback;
+}
+
+/** Aplica ordenação e filtros server-side equivalentes ao GET /api/offers (RF1, RF4, RF5, RF6). */
+export function applyOfferQuery(offers, query = {}, now = Date.now()) {
+  const stores = splitParamTokens(query.retailer ?? query.store).map(t => storeName(t) || t);
+  const categories = splitParamTokens(query.category).map(t => resolveCategory(t).slug);
+  const f = {
+    q: query.search ?? query.q ?? '',
+    stores,
+    categories,
+    minPrice: query.minPrice,
+    maxPrice: query.maxPrice,
+    minScore: query.minScore,
+    onlyInStock: parseBoolParam(query.onlyInStock, false),
+    onlyNotExpired: parseBoolParam(query.onlyNotExpired, true),
+    onlyFreeShipping: parseBoolParam(query.onlyFreeShipping, false),
+    onlyWithCoupon: parseBoolParam(query.onlyWithCoupon, false),
+    sort: query.sort || 'recent',
+  };
+  return filterOffers(offers, f, now);
+}
+
+export function computeCategoryCounts(offers) {
+  const counts = {};
+  for (const slugKey of Object.keys(CATEGORY_TAXONOMY)) {
+    counts[slugKey] = 0;
+  }
+  for (const o of offers) {
+    const key = o.categorySlug || resolveCategory(o.category, o.title).slug;
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return counts;
 }

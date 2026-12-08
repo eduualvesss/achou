@@ -186,6 +186,9 @@ public class OfertaExterna {
     @Column(name = "expira_em", nullable = false)
     private Instant expiraEm;
 
+    @Column(name = "criado_em", nullable = false, updatable = false)
+    private Instant criadoEm;
+
     @Column(name = "atualizado_em", nullable = false)
     private Instant atualizadoEm;
 
@@ -297,6 +300,8 @@ public class OfertaExterna {
     public void setAvaliadoEm(Instant avaliadoEm) { this.avaliadoEm = avaliadoEm; }
     public Instant getExpiraEm() { return expiraEm; }
     public void setExpiraEm(Instant expiraEm) { this.expiraEm = expiraEm; }
+    public Instant getCriadoEm() { return criadoEm; }
+    public void setCriadoEm(Instant criadoEm) { this.criadoEm = criadoEm; }
     public Instant getAtualizadoEm() { return atualizadoEm; }
     public void setAtualizadoEm(Instant atualizadoEm) { this.atualizadoEm = atualizadoEm; }
 }

@@ -470,7 +470,7 @@ class RetailerConnectorsUnitTest {
         assertThat(offer.dataSourceMode()).isEqualTo(DataSourceMode.REAL);
         assertThat(offer.externalId()).isEqualTo("9531");
         assertThat(offer.eanGtin()).isEqualTo("7892509145176");
-        assertThat(offer.category().canonicalCategory()).isEqualTo("CELULARES");
+        assertThat(offer.category().canonicalCategory()).isEqualTo("tecnologia");
         assertThat(offer.pricing().currentPrice()).isEqualByComparingTo("3199.00");
         assertThat(offer.pricing().originalPrice()).isEqualByComparingTo("4099.00");
         assertThat(offer.pricing().pixOrCashPrice()).isEqualByComparingTo("2943.08");
@@ -937,6 +937,108 @@ class RetailerConnectorsUnitTest {
         assertThat(snap.get().originalPrice()).isEqualByComparingTo("649.00");
         assertThat(snap.get().imageUrl()).isEqualTo("https://m.media-amazon.com/images/I/61aCuWauwBL._AC_SL1000_.jpg");
         assertThat(AmazonConnector.extractLiveSnapshotFromHtml("<html>validateCaptcha</html>")).isEmpty();
+    }
+
+    @Test
+    void amazonDeveExtrairCuponsDaCreatorsApiEHtmlSemInventarCupomQuandoAusente() {
+        IntegrationProperties.Amazon cfg = properties.getRetailers().getAmazon();
+        cfg.setEnabled(true);
+        cfg.setSandboxMode(false);
+        cfg.setCredentialId("amz-cred-id");
+        cfg.setCredentialSecret("amz-cred-secret");
+        cfg.setPartnerTag("achoupromo0f-20");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://api.amazon.com/auth/o2/token"))
+                .andRespond(withSuccess("{\"access_token\":\"amz-tok\",\"expires_in\":3600}", MediaType.APPLICATION_JSON));
+        String creatorsWithAndWithoutCoupon = """
+                {
+                  "SearchResult": {
+                    "Items": [
+                      {
+                        "ASIN": "B0COUPON01",
+                        "DetailPageURL": "https://www.amazon.com.br/dp/B0COUPON01",
+                        "ItemInfo": {
+                          "Title": { "DisplayValue": "Monitor Gamer 27 LG UltraGear" },
+                          "Classifications": { "ProductGroup": { "DisplayValue": "Personal Computer" } }
+                        },
+                        "Images": { "Primary": { "Large": { "URL": "https://m.media-amazon.com/images/I/lg.jpg" } } },
+                        "Offers": {
+                          "Listings": [
+                            {
+                              "Price": { "Amount": 1299.00, "Currency": "BRL" },
+                              "SavingBasis": { "Amount": 1799.00 },
+                              "Availability": { "Message": "Em estoque" },
+                              "DeliveryInfo": { "IsFreeShippingEligible": true },
+                              "Promotions": [
+                                { "Type": "Coupon", "PromoCode": "LGTECH10", "DisplayName": "Cupom LGTECH10 10% OFF", "DiscountPercent": 10 }
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "ASIN": "B0NOCOUPO2",
+                        "DetailPageURL": "https://www.amazon.com.br/dp/B0NOCOUPO2?tag=tagerrada-20",
+                        "ItemInfo": { "Title": { "DisplayValue": "Echo Dot 5a Geracao" } },
+                        "Images": { "Primary": { "Large": { "URL": "https://m.media-amazon.com/images/I/echo.jpg" } } },
+                        "Offers": {
+                          "Listings": [
+                            {
+                              "Price": { "Amount": 349.00, "Currency": "BRL" },
+                              "SavingBasis": { "Amount": 449.00 },
+                              "Availability": { "Message": "Em estoque" }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+                """;
+        server.expect(requestTo("https://affiliate-program.amazon.com/creatorsapi/v1/searchItems"))
+                .andRespond(withSuccess(creatorsWithAndWithoutCoupon, MediaType.APPLICATION_JSON));
+
+        AmazonConnector connector = new AmazonConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, builder, objectMapper);
+        List<UnifiedOffer> offers = connector.search(
+                new SearchCriteria("monitor", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 10));
+        server.verify();
+
+        assertThat(offers).hasSize(2);
+        UnifiedOffer withCoupon = offers.get(0);
+        assertThat(withCoupon.coupon()).isNotNull();
+        assertThat(withCoupon.coupon().code()).isEqualTo("LGTECH10");
+        assertThat(withCoupon.coupon().discountType()).isEqualTo("PERCENTAGE");
+        assertThat(withCoupon.coupon().discountValue()).isEqualByComparingTo("10");
+        assertThat(withCoupon.urlAffiliate()).contains("tag=achoupromo0f-20");
+
+        UnifiedOffer withoutCoupon = offers.get(1);
+        assertThat(withoutCoupon.coupon()).isNull();
+        assertThat(withoutCoupon.urlAffiliate()).contains("tag=achoupromo0f-20").doesNotContain("tagerrada-20");
+
+        // HTML com codigo promocional explicito
+        String htmlWithCode = "<div id=\"promoMessageCXCW\">Use o cupom AMZ50OFF para ganhar R$ 50,00 de desconto</div>";
+        var snapCode = AmazonConnector.extractLiveSnapshotFromHtml(htmlWithCode, fixedClock.instant());
+        assertThat(snapCode).isPresent();
+        assertThat(snapCode.get().coupon()).isNotNull();
+        assertThat(snapCode.get().coupon().code()).isEqualTo("AMZ50OFF");
+        assertThat(snapCode.get().coupon().discountType()).isEqualTo("FIXED");
+        assertThat(snapCode.get().coupon().discountValue()).isEqualByComparingTo("50.00");
+
+        // HTML com cupom clicavel sem codigo -> nao inventa code (fica null)
+        String htmlClickable = "<div id=\"vpcButton\">Aplicar cupom de 15% na finalizacao</div>";
+        var snapClick = AmazonConnector.extractLiveSnapshotFromHtml(htmlClickable, fixedClock.instant());
+        assertThat(snapClick).isPresent();
+        assertThat(snapClick.get().coupon()).isNotNull();
+        assertThat(snapClick.get().coupon().code()).isNull();
+        assertThat(snapClick.get().coupon().discountType()).isEqualTo("PERCENTAGE");
+
+        // HTML sem cupom -> coupon == null
+        assertThat(AmazonConnector.extractCouponFromHtml("<html><div>Oferta normal</div></html>", fixedClock.instant())).isNull();
+        // HTML com CAPTCHA -> aborta e retorna null
+        assertThat(AmazonConnector.extractCouponFromHtml("<html>validateCaptcha Use o cupom FAKE10</html>", fixedClock.instant())).isNull();
     }
 }
 

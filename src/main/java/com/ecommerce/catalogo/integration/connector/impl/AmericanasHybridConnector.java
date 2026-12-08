@@ -57,7 +57,7 @@ public class AmericanasHybridConnector extends LomadeeRetailerConnector {
         vtexCfg.setSandboxMode(storeConfig.isSandboxMode());
         vtexCfg.setBaseUrl(publicBaseUrl);
         vtexCfg.setDefaultOrderBy("OrderByTopSaleDESC");
-        vtexCfg.setDefaultCategory("OUTROS");
+        vtexCfg.setDefaultCategory("outros");
         vtexCfg.setOfficialSellerName(""); // Preserva sellerName real (AMERICANAS SA vs terceiros)
         this.vtexDelegate = new VtexPublicRetailerConnector(
                 RetailerId.AMERICANAS, vtexCfg, properties, resilienceExecutor,

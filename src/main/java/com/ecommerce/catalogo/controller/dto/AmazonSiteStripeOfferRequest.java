@@ -43,6 +43,36 @@ public record AmazonSiteStripeOfferRequest(
         @Min(value = 0, message = "reviewsCount não pode ser negativo")
         Integer reviewsCount,
 
-        Boolean sendToFilter
+        Boolean sendToFilter,
+
+        @Size(max = 60, message = "couponCode deve ter no máximo 60 caracteres")
+        String couponCode,
+
+        @Size(max = 255, message = "couponDescription deve ter no máximo 255 caracteres")
+        String couponDescription,
+
+        @DecimalMin(value = "0.01", message = "couponDiscountValue deve ser maior que zero")
+        BigDecimal couponDiscountValue,
+
+        @Size(max = 20, message = "couponDiscountType deve ter no máximo 20 caracteres")
+        String couponDiscountType
 ) {
+    public AmazonSiteStripeOfferRequest(
+            String productUrlOrAsin,
+            String affiliateUrl,
+            String title,
+            BigDecimal currentPrice,
+            BigDecimal originalPrice,
+            String imageUrl,
+            String category,
+            Boolean freeShipping,
+            Boolean officialStore,
+            BigDecimal rating,
+            Integer reviewsCount,
+            Boolean sendToFilter
+    ) {
+        this(productUrlOrAsin, affiliateUrl, title, currentPrice, originalPrice, imageUrl, category,
+                freeShipping, officialStore, rating, reviewsCount, sendToFilter,
+                null, null, null, null);
+    }
 }

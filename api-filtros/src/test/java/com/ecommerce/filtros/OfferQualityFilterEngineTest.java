@@ -304,6 +304,27 @@ class OfferQualityFilterEngineTest {
             assertThat(outcome.approved()).as("Oferta Amazon deve ser aprovada: %s", affiliateUrl).isTrue();
             assertThat(outcome.qualityScore()).isGreaterThan(new BigDecimal("60.00"));
         }
+
+        // Cupom na Amazon soma +4.0 pontos mantendo aprovacao sem exigir cupom quando ausente
+        UnifiedOfferDto noCoupon = buildOffer(
+                RetailerId.AMAZON, DataSourceMode.REAL,
+                new BigDecimal("1599.00"), new BigDecimal("2199.00"), new BigDecimal("27.28"),
+                false, BigDecimal.ZERO, null, new BigDecimal("4.9"), true, 10, true,
+                "https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20"
+        );
+        UnifiedOfferDto withCoupon = buildOffer(
+                RetailerId.AMAZON, DataSourceMode.REAL,
+                new BigDecimal("1599.00"), new BigDecimal("2199.00"), new BigDecimal("27.28"),
+                false, BigDecimal.ZERO,
+                new UnifiedOfferDto.Coupon("AMZ50", "R$ 50 OFF", new BigDecimal("50.00"), "FIXED", now.plusSeconds(3600)),
+                new BigDecimal("4.9"), true, 10, true,
+                "https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20"
+        );
+        var noCouponRes = engine.evaluate(noCoupon, amazonStore, PriceStatisticsCalculator.PriceHistoryStats.empty(), now);
+        var withCouponRes = engine.evaluate(withCoupon, amazonStore, PriceStatisticsCalculator.PriceHistoryStats.empty(), now);
+        assertThat(noCouponRes.approved()).isTrue();
+        assertThat(withCouponRes.approved()).isTrue();
+        assertThat(withCouponRes.qualityScore()).isGreaterThan(noCouponRes.qualityScore());
     }
 
     @Test

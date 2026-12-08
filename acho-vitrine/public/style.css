@@ -224,7 +224,24 @@ input[type=range]:active::-moz-range-thumb{transform:scale(1.2)}
 .badge-off{background:var(--lime);color:var(--plum-700)}
 .badge-new{background:var(--plum);color:var(--lime);font-size:12px;animation:pop-in .5s .3s var(--spring) backwards}
 .badge-new .ico{font-size:13px;fill:currentColor;stroke:none}
+.badge-updated{background:var(--lime-50);color:var(--plum);border:1.5px solid var(--plum);font-size:11.5px;animation:pop-in .5s .3s var(--spring) backwards}
+.badge-updated .ico{font-size:12px}
 .badge-sandbox{background:var(--surface);color:var(--ink-2);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;border:1px dashed var(--line-2)}
+.card-coupon{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--plum-50);border:1.5px dashed var(--plum);border-radius:12px;padding:6px 8px 6px 10px}
+.card-coupon-code{font:800 12.5px/1.1 "Cascadia Mono",Consolas,ui-monospace,monospace;letter-spacing:.06em;color:var(--plum);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-coupon-copy{display:inline-flex;align-items:center;gap:4px;border:0;border-radius:999px;background:var(--plum);color:var(--lime);padding:4px 10px;font-size:11.5px;font-weight:750;flex:none;transition:background .2s,transform .2s var(--spring)}
+.card-coupon-copy:hover{background:var(--plum-700)}
+.card-coupon-copy:active{transform:scale(.95)}
+.store-checks{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.store-chip{display:inline-flex;align-items:center;gap:5px;border:1.5px solid var(--line-2);background:var(--bg);color:var(--ink-2);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:650;transition:background .2s,border-color .2s,color .2s}
+.store-chip:hover{border-color:var(--plum);color:var(--plum)}
+.store-chip[aria-pressed=true]{background:var(--plum);border-color:var(--plum);color:var(--lime)}
+.price-range{display:flex;align-items:center;gap:6px;margin-top:8px}
+.price-range input{width:100%;min-width:0;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:600}
+.price-range input:focus{outline:0;border-color:var(--plum);box-shadow:0 0 0 4px rgb(183 255 60/.5);background:var(--surface)}
+.chip-toggle{padding-right:16px}
+.chip-toggle .ico{color:var(--plum)}
+.chip-toggle[aria-pressed=true] .ico{color:var(--plum-700)}
 .heart{position:absolute;right:12px;top:12px;z-index:1;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;border:0;background:rgb(255 255 255/.85);backdrop-filter:blur(6px);color:var(--plum);box-shadow:0 4px 12px -4px rgb(31 19 36/.25);transition:transform .25s var(--spring),background .2s}
 .heart .ico{font-size:20px;transition:fill .2s}
 .heart:hover{transform:scale(1.1);background:#fff}

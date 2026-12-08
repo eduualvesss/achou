@@ -93,7 +93,7 @@ public class OfferSearchOrchestratorService {
                     && (criteria.category() == null || criteria.category().isBlank())
                     && criteria.maxPriceBrl() == null;
             List<UnifiedOffer> toDispatch = forceRefresh
-                    ? finalOffers.stream().limit(200).toList()
+                    ? finalOffers.stream().limit(500).toList()
                     : deduplicator.filterUnseenForDispatch(finalOffers);
             dispatchOutcome = filterServiceClient.dispatchBatch(toDispatch, correlationId, isFullUnfilteredSync);
             if (!forceRefresh

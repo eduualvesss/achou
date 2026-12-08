@@ -64,8 +64,9 @@ public class ShopeeConnector extends AbstractRetailerConnector {
     @Override
     protected List<UnifiedOffer> executeRealSearch(SearchCriteria criteria) {
         String safeKeyword = criteria.keyword().replace("\"", "");
+        int safeLimit = Math.max(1, Math.min(50, criteria.limit()));
         String gql = "query { productOfferV2(keyword: \"%s\", page: %d, limit: %d) { nodes { "
-                .formatted(safeKeyword, criteria.page(), criteria.limit())
+                .formatted(safeKeyword, criteria.page(), safeLimit)
                 + "itemId productName price priceMin priceMax priceDiscountRate "
                 + "imageUrl productLink offerLink shopId shopName shopType ratingStar sales periodEndTime } } }";
 
@@ -163,7 +164,8 @@ public class ShopeeConnector extends AbstractRetailerConnector {
                 imageUrl,
                 pricing,
                 null,
-                new UnifiedOffer.Category(null, "GERAL"),
+                new UnifiedOffer.Category(null,
+                        CategoryTaxonomy.resolve(rawItem.path("categoryName").asText(""), title, CategoryTaxonomy.OUTROS)),
                 new UnifiedOffer.Rating(stars, null, sales > 0 ? sales : null),
                 new UnifiedOffer.Seller(
                         rawItem.path("shopId").asText(null),

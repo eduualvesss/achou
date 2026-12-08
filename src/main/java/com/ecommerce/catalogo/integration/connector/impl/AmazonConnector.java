@@ -75,21 +75,42 @@ public class AmazonConnector extends AbstractRetailerConnector {
     private static final BigDecimal MIN_VALID_DISCOUNT_PCT = new BigDecimal("15.00");
     private static final BigDecimal MAX_VALID_DISCOUNT_PCT = new BigDecimal("90.00");
     private static final BigDecimal MIN_LIVE_PRICE = new BigDecimal("10.00");
+    private static final Pattern HTML_PROMO_CODE_PATTERN = Pattern.compile(
+            "(?i)(?:c[oó]digo\\s+promocional|use\\s+o\\s+cupom|cupom)\\s*[:\\-]?\\s*([A-Z0-9]{4,20})\\b");
+    private static final Pattern HTML_VPC_COUPON_PATTERN = Pattern.compile(
+            "(?i)(?:vpcButton|promoMessageCXCW|couponBadge|couponLabelText)[\\s\\S]{0,400}?(?:aplicar\\s+cupom|cupom|economize)([\\s\\S]{0,160})");
+    private static final Pattern PERCENT_DISCOUNT_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d{1,2})?)\\s*%");
+    private static final Pattern FIXED_BRL_DISCOUNT_PATTERN = Pattern.compile("R\\$\\s*(\\d+(?:\\.\\d{3})*(?:,\\d{1,2})?)");
+    private static final Set<String> IGNORED_COUPON_TOKENS = Set.of(
+            "PARA", "EXCLUSIVO", "EXCLUSIVA", "AMAZON", "PRIME", "DESCONTO", "APLICAR",
+            "OFERTA", "VALIDO", "AQUI", "HOJE", "NAO", "COM", "POR", "SEU", "SUA"
+    );
 
     public record LiveAmazonSnapshot(
             BigDecimal currentPrice,
             BigDecimal originalPrice,
             String imageUrl,
-            Instant fetchedAt
+            Instant fetchedAt,
+            UnifiedOffer.Coupon coupon
     ) {
+        public LiveAmazonSnapshot(
+                BigDecimal currentPrice,
+                BigDecimal originalPrice,
+                String imageUrl,
+                Instant fetchedAt
+        ) {
+            this(currentPrice, originalPrice, imageUrl, fetchedAt, null);
+        }
     }
 
     private static final List<String> RESOURCES = List.of(
             "ItemInfo.Title",
+            "ItemInfo.Classifications",
             "ItemInfo.ExternalIds",
             "Images.Primary.Large",
             "Offers.Listings.Price",
             "Offers.Listings.SavingBasis",
+            "Offers.Listings.Promotions",
             "Offers.Listings.Availability.Message",
             "Offers.Listings.DeliveryInfo.IsFreeShippingEligible"
     );
@@ -152,23 +173,36 @@ public class AmazonConnector extends AbstractRetailerConnector {
             return executeSiteStripeCatalogSearch(criteria);
         }
         IntegrationProperties.Amazon cfg = properties.getRetailers().getAmazon();
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("Keywords", criteria.keyword().isBlank() ? "ofertas" : criteria.keyword());
-        payload.put("PartnerTag", cfg.getPartnerTag());
-        payload.put("PartnerType", "Associates");
-        payload.put("Marketplace", cfg.getMarketplace());
-        payload.put("ItemPage", Math.min(10, criteria.page()));
-        payload.put("ItemCount", Math.min(10, criteria.limit()));
-        payload.put("Resources", RESOURCES);
+        int targetLimit = Math.max(1, Math.min(50, criteria.limit()));
+        int startPage = Math.max(1, Math.min(10, criteria.page()));
+        int maxPages = Math.min(5, (targetLimit + 9) / 10);
 
-        JsonNode root = postCreatorsApi("/searchItems", payload);
-        JsonNode items = root.path("SearchResult").path("Items");
-        if (!items.isArray()) {
-            return List.of();
-        }
         List<UnifiedOffer> offers = new ArrayList<>();
-        for (JsonNode item : items) {
-            offers.add(normalize(item, DataSourceMode.REAL));
+        for (int p = 0; p < maxPages && offers.size() < targetLimit; p++) {
+            int currentPage = startPage + p;
+            if (currentPage > 10) {
+                break;
+            }
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("Keywords", criteria.keyword().isBlank() ? "ofertas" : criteria.keyword());
+            payload.put("PartnerTag", cfg.getPartnerTag());
+            payload.put("PartnerType", "Associates");
+            payload.put("Marketplace", cfg.getMarketplace());
+            payload.put("ItemPage", currentPage);
+            payload.put("ItemCount", Math.min(10, targetLimit - offers.size()));
+            payload.put("Resources", RESOURCES);
+
+            JsonNode root = postCreatorsApi("/searchItems", payload);
+            JsonNode items = root.path("SearchResult").path("Items");
+            if (!items.isArray() || items.isEmpty()) {
+                break;
+            }
+            for (JsonNode item : items) {
+                offers.add(normalize(item, DataSourceMode.REAL));
+            }
+            if (items.size() < 10) {
+                break;
+            }
         }
         return offers;
     }
@@ -200,7 +234,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
 
     protected List<UnifiedOffer> executeSiteStripeCatalogSearch(SearchCriteria criteria) {
         String kw = normalizeKeyword(criteria.keyword());
-        int limit = Math.max(1, Math.min(20, criteria.limit()));
+        int limit = Math.max(1, Math.min(50, criteria.limit()));
         List<AmazonSiteStripeOfferRequest> matched = new ArrayList<>();
         for (AmazonSiteStripeOfferRequest item : loadSiteStripeCatalog()) {
             if (!kw.isEmpty()) {
@@ -305,7 +339,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
 
         String detailUrl = sanitizeExternalUrl(rawItem.path("DetailPageURL")
                 .asText("https://www.amazon.com.br/dp/" + asin));
-        String urlAffiliate = detailUrl.contains("tag=")
+        String urlAffiliate = hasValidSiteStripeAffiliateUrl(detailUrl)
                 ? detailUrl
                 : buildAffiliateUrl(detailUrl, defaultSubId(null));
         String imageUrl = sanitizeExternalUrl(
@@ -316,8 +350,14 @@ public class AmazonConnector extends AbstractRetailerConnector {
         boolean inStock = !availabilityMsg.toLowerCase(Locale.ROOT).contains("indispon");
 
         Instant now = clock.instant();
+        Instant expiresAt = now.plusSeconds(4 * 3600);
+        UnifiedOffer.Coupon coupon = extractCreatorsApiCoupon(listing, expiresAt);
+        String rawCategory = rawItem.path("ItemInfo").path("Classifications").path("ProductGroup").path("DisplayValue").asText("");
+        String canonicalCategory = CategoryTaxonomy.resolve(rawCategory, title, CategoryTaxonomy.OUTROS);
         String skuCanonical = deduplicator.computeCanonicalSku(ean, title);
-        String contentHash = normalizer.computeContentHash(RetailerId.AMAZON, externalId, pricing.currentPrice(), null, inStock);
+        String contentHash = normalizer.computeContentHash(
+                RetailerId.AMAZON, externalId, pricing.currentPrice(),
+                coupon != null ? coupon.code() : null, inStock);
 
         return new UnifiedOffer(
                 UUID.randomUUID().toString(),
@@ -332,8 +372,8 @@ public class AmazonConnector extends AbstractRetailerConnector {
                 urlAffiliate,
                 imageUrl,
                 pricing,
-                null,
-                new UnifiedOffer.Category(null, "AMAZON_BR"),
+                coupon,
+                new UnifiedOffer.Category(null, canonicalCategory),
                 null,
                 new UnifiedOffer.Seller("AMAZON_BR", "Amazon.com.br", true, "PRIME"),
                 new UnifiedOffer.Shipping(
@@ -342,7 +382,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
                         "FBA_PRIME"
                 ),
                 new UnifiedOffer.Stock(inStock, null),
-                new UnifiedOffer.Timestamps(now, now.plusSeconds(4 * 3600)),
+                new UnifiedOffer.Timestamps(now, expiresAt),
                 contentHash
         );
     }
@@ -452,16 +492,20 @@ public class AmazonConnector extends AbstractRetailerConnector {
 
         boolean official = req.officialStore() == null || req.officialStore();
         boolean freeShipping = req.freeShipping() == null || req.freeShipping();
-        String categoryName = notBlank(req.category()) ? req.category().trim() : "AMAZON_BR";
+        String cleanTitle = req.title().trim();
+        String categoryName = CategoryTaxonomy.resolve(req.category(), cleanTitle, CategoryTaxonomy.OUTROS);
 
         UnifiedOffer.Rating rating = (req.rating() != null || req.reviewsCount() != null)
                 ? new UnifiedOffer.Rating(req.rating(), req.reviewsCount(), null)
                 : null;
 
         Instant now = clock.instant();
-        String cleanTitle = req.title().trim();
+        Instant expiresAt = now.plusSeconds(24 * 3600L);
+        UnifiedOffer.Coupon coupon = resolveSiteStripeCoupon(req, live, expiresAt);
         String skuCanonical = deduplicator.computeCanonicalSku(null, cleanTitle);
-        String contentHash = normalizer.computeContentHash(RetailerId.AMAZON, externalId, pricing.currentPrice(), null, true);
+        String contentHash = normalizer.computeContentHash(
+                RetailerId.AMAZON, externalId, pricing.currentPrice(),
+                coupon != null ? coupon.code() : null, true);
 
         return new UnifiedOffer(
                 UUID.randomUUID().toString(),
@@ -476,7 +520,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
                 urlAffiliate,
                 cleanImageUrl,
                 pricing,
-                null,
+                coupon,
                 new UnifiedOffer.Category(null, categoryName),
                 rating,
                 new UnifiedOffer.Seller("AMAZON_BR", "Amazon.com.br", official, "PRIME"),
@@ -486,7 +530,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
                         "FBA_PRIME"
                 ),
                 new UnifiedOffer.Stock(true, null),
-                new UnifiedOffer.Timestamps(now, now.plusSeconds(24 * 3600L)),
+                new UnifiedOffer.Timestamps(now, expiresAt),
                 contentHash
         );
     }
@@ -556,10 +600,251 @@ public class AmazonConnector extends AbstractRetailerConnector {
         if (originalPrice != null && (currentPrice == null || originalPrice.compareTo(currentPrice) <= 0)) {
             originalPrice = null;
         }
-        if (imageUrl == null && currentPrice == null) {
+        UnifiedOffer.Coupon coupon = extractCouponFromHtml(html, fetchedAt.plusSeconds(24 * 3600L));
+        if (imageUrl == null && currentPrice == null && coupon == null) {
             return Optional.empty();
         }
-        return Optional.of(new LiveAmazonSnapshot(currentPrice, originalPrice, imageUrl, fetchedAt));
+        return Optional.of(new LiveAmazonSnapshot(currentPrice, originalPrice, imageUrl, fetchedAt, coupon));
+    }
+
+    public static UnifiedOffer.Coupon extractCouponFromHtml(String html, Instant validUntil) {
+        if (html == null || html.isBlank() || containsAntiBotGate(html)) {
+            return null;
+        }
+        String plain = html.replaceAll("<[^>]+>", " ").replace("&nbsp;", " ").replaceAll("\\s+", " ");
+        Matcher codeMatcher = HTML_PROMO_CODE_PATTERN.matcher(plain);
+        while (codeMatcher.find()) {
+            String code = codeMatcher.group(1).trim().toUpperCase(Locale.ROOT);
+            if (code.length() < 4 || IGNORED_COUPON_TOKENS.contains(code)) {
+                continue;
+            }
+            int end = Math.min(plain.length(), codeMatcher.end() + 140);
+            int start = Math.max(0, codeMatcher.start() - 60);
+            String window = plain.substring(start, end);
+            DiscountInfo discount = parseDiscountInfo(window);
+            return new UnifiedOffer.Coupon(code, window.trim(), discount.value(), discount.type(), validUntil);
+        }
+
+        Matcher vpcMatcher = HTML_VPC_COUPON_PATTERN.matcher(html);
+        if (vpcMatcher.find()) {
+            String snippet = vpcMatcher.group(1).replaceAll("<[^>]+>", " ").replace("&nbsp;", " ").replaceAll("\\s+", " ").trim();
+            DiscountInfo discount = parseDiscountInfo(snippet);
+            if (discount.value() != null) {
+                String desc = snippet.isBlank() ? "Cupom Amazon na página" : snippet;
+                if (desc.length() > 250) {
+                    desc = desc.substring(0, 250);
+                }
+                return new UnifiedOffer.Coupon(null, desc, discount.value(), discount.type(), validUntil);
+            }
+        }
+        return null;
+    }
+
+    static UnifiedOffer.Coupon extractCreatorsApiCoupon(JsonNode listing, Instant validUntil) {
+        if (listing == null || !listing.isObject()) {
+            return null;
+        }
+        JsonNode promotions = listing.path("Promotions");
+        if (!promotions.isArray() || promotions.isEmpty()) {
+            return null;
+        }
+        for (JsonNode promo : promotions) {
+            if (!promo.isObject()) {
+                continue;
+            }
+            String type = promo.path("Type").asText("");
+            String displayName = promo.path("DisplayName").asText("");
+            String rawCode = promo.path("PromoCode")
+                    .asText(promo.path("CouponCode").asText(promo.path("Code").asText("")))
+                    .trim();
+            if (rawCode.isEmpty() && notBlank(displayName)) {
+                Matcher m = HTML_PROMO_CODE_PATTERN.matcher(displayName);
+                if (m.find()) {
+                    String candidate = m.group(1).trim().toUpperCase(Locale.ROOT);
+                    if (!IGNORED_COUPON_TOKENS.contains(candidate)) {
+                        rawCode = candidate;
+                    }
+                }
+            }
+            boolean isCouponPromo = notBlank(rawCode)
+                    || type.toLowerCase(Locale.ROOT).contains("coupon")
+                    || type.toLowerCase(Locale.ROOT).contains("promo")
+                    || displayName.toLowerCase(Locale.ROOT).contains("cupom");
+            if (!isCouponPromo) {
+                continue;
+            }
+
+            BigDecimal discountPercent = parseDecimalOrNull(promo.path("DiscountPercent").asText(null));
+            BigDecimal discountAmount = parseDecimalOrNull(promo.path("Amount").asText(null));
+            String discountType = null;
+            BigDecimal discountValue = null;
+            if (discountPercent != null && discountPercent.signum() > 0 && discountPercent.compareTo(ONE_HUNDRED) < 0) {
+                discountType = "PERCENTAGE";
+                discountValue = discountPercent;
+            } else if (discountAmount != null && discountAmount.signum() > 0) {
+                discountType = "FIXED";
+                discountValue = discountAmount;
+            } else if (notBlank(displayName)) {
+                DiscountInfo parsed = parseDiscountInfo(displayName);
+                discountType = parsed.type();
+                discountValue = parsed.value();
+            }
+
+            String cleanCode = notBlank(rawCode) ? rawCode.toUpperCase(Locale.ROOT) : null;
+            if (cleanCode == null && discountValue == null) {
+                continue;
+            }
+            String desc = notBlank(displayName) ? displayName.trim() : "Cupom Amazon";
+            return new UnifiedOffer.Coupon(
+                    cleanCode,
+                    desc,
+                    discountValue,
+                    discountType != null ? discountType : (cleanCode != null ? "PROMO_CODE" : null),
+                    validUntil
+            );
+        }
+        return null;
+    }
+
+    private UnifiedOffer.Coupon resolveSiteStripeCoupon(
+            AmazonSiteStripeOfferRequest req,
+            LiveAmazonSnapshot live,
+            Instant validUntil
+    ) {
+        if (notBlank(req.couponCode()) || req.couponDiscountValue() != null) {
+            String code = notBlank(req.couponCode()) ? req.couponCode().trim().toUpperCase(Locale.ROOT) : null;
+            String desc = notBlank(req.couponDescription())
+                    ? req.couponDescription().trim()
+                    : (code != null ? "Cupom " + code + " Amazon" : "Cupom Amazon");
+            String type = notBlank(req.couponDiscountType())
+                    ? req.couponDiscountType().trim().toUpperCase(Locale.ROOT)
+                    : (req.couponDiscountValue() != null ? "FIXED" : "PROMO_CODE");
+            return new UnifiedOffer.Coupon(code, desc, req.couponDiscountValue(), type, validUntil);
+        }
+        if (live != null && live.coupon() != null) {
+            return live.coupon();
+        }
+        return null;
+    }
+
+    public boolean hasValidSiteStripeAffiliateUrl(String rawUrl) {
+        if (!notBlank(rawUrl)) {
+            return false;
+        }
+        try {
+            String clean = sanitizeExternalUrl(rawUrl);
+            if (clean == null) {
+                return false;
+            }
+            URI uri = URI.create(clean);
+            String host = uri.getHost();
+            if (host == null) {
+                return false;
+            }
+            String normHost = host.toLowerCase(Locale.ROOT);
+            if (!"amazon.com.br".equals(normHost) && !"www.amazon.com.br".equals(normHost)) {
+                return false;
+            }
+            String expectedTag = getEffectivePartnerTag();
+            String query = uri.getRawQuery();
+            if (!notBlank(query)) {
+                return false;
+            }
+            for (String param : query.split("&")) {
+                int eq = param.indexOf('=');
+                if (eq > 0 && "tag".equals(param.substring(0, eq))) {
+                    String val = java.net.URLDecoder.decode(param.substring(eq + 1), StandardCharsets.UTF_8).trim();
+                    if (expectedTag.equals(val)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    public Optional<UnifiedOffer> enforceSiteStripeAffiliateUrl(UnifiedOffer offer) {
+        if (offer == null || offer.retailer() != RetailerId.AMAZON) {
+            return Optional.ofNullable(offer);
+        }
+        if (hasValidSiteStripeAffiliateUrl(offer.urlAffiliate())) {
+            return Optional.of(offer);
+        }
+        String candidateSource = null;
+        if (isAmazonWebUrl(offer.urlAffiliate())) {
+            candidateSource = offer.urlAffiliate();
+        } else if (isAmazonWebUrl(offer.urlOriginal())) {
+            candidateSource = offer.urlOriginal();
+        } else {
+            Optional<String> asin = extractAsin(offer.externalId());
+            if (asin.isPresent()) {
+                candidateSource = "https://www.amazon.com.br/dp/" + asin.get();
+            }
+        }
+        if (candidateSource == null) {
+            return Optional.empty();
+        }
+        try {
+            String rebuilt = buildAffiliateUrl(candidateSource, null);
+            if (!hasValidSiteStripeAffiliateUrl(rebuilt)) {
+                return Optional.empty();
+            }
+            return Optional.of(new UnifiedOffer(
+                    offer.internalId(), offer.retailer(), offer.connectorSource(), offer.dataSourceMode(),
+                    offer.externalId(), offer.eanGtin(), offer.skuCanonical(), offer.title(),
+                    offer.urlOriginal(), rebuilt, offer.imageUrl(), offer.pricing(), offer.coupon(),
+                    offer.category(), offer.rating(), offer.seller(), offer.shipping(), offer.stock(),
+                    offer.timestamps(), offer.contentHash()
+            ));
+        } catch (Exception ex) {
+            return Optional.empty();
+        }
+    }
+
+    private boolean isAmazonWebUrl(String rawUrl) {
+        if (!notBlank(rawUrl)) {
+            return false;
+        }
+        try {
+            String clean = sanitizeExternalUrl(rawUrl);
+            if (clean == null) {
+                return false;
+            }
+            String host = URI.create(clean).getHost();
+            if (host == null) {
+                return false;
+            }
+            String norm = host.toLowerCase(Locale.ROOT);
+            return "amazon.com.br".equals(norm) || "www.amazon.com.br".equals(norm);
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static DiscountInfo parseDiscountInfo(String text) {
+        if (!notBlank(text)) {
+            return new DiscountInfo(null, null);
+        }
+        Matcher pct = PERCENT_DISCOUNT_PATTERN.matcher(text);
+        if (pct.find()) {
+            BigDecimal val = parseDecimalOrNull(pct.group(1));
+            if (val != null && val.signum() > 0 && val.compareTo(ONE_HUNDRED) < 0) {
+                return new DiscountInfo("PERCENTAGE", val);
+            }
+        }
+        Matcher fixed = FIXED_BRL_DISCOUNT_PATTERN.matcher(text);
+        if (fixed.find()) {
+            BigDecimal val = parseDecimalOrNull(fixed.group(1));
+            if (val != null && val.signum() > 0) {
+                return new DiscountInfo("FIXED", val);
+            }
+        }
+        return new DiscountInfo(null, null);
+    }
+
+    private record DiscountInfo(String type, BigDecimal value) {
     }
 
     private static boolean containsAntiBotGate(String html) {

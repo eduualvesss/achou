@@ -77,8 +77,9 @@ public class AliExpressConnector extends AbstractRetailerConnector {
         params.put("target_language", "PT");
         params.put("ship_to_country", "BR");
         params.put("tracking_id", cfg.getTrackingId());
+        int safeLimit = Math.max(1, Math.min(50, criteria.limit()));
         params.put("page_no", String.valueOf(criteria.page()));
-        params.put("page_size", String.valueOf(criteria.limit()));
+        params.put("page_size", String.valueOf(safeLimit));
         if (notBlank(criteria.keyword())) {
             params.put("keywords", criteria.keyword());
         }
@@ -192,7 +193,7 @@ public class AliExpressConnector extends AbstractRetailerConnector {
                 pricing,
                 coupon,
                 new UnifiedOffer.Category(rawItem.path("first_level_category_id").asText(null),
-                        rawItem.path("first_level_category_name").asText("IMPORTADOS")),
+                        CategoryTaxonomy.resolve(rawItem.path("first_level_category_name").asText(""), title, CategoryTaxonomy.OUTROS)),
                 new UnifiedOffer.Rating(stars, null, volume > 0 ? volume : null),
                 new UnifiedOffer.Seller(rawItem.path("shop_id").asText(null), "AliExpress Seller", false, "CHOICE"),
                 new UnifiedOffer.Shipping(true, BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_UP), "ALIEXPRESS_CHOICE"),

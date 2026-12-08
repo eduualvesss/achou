@@ -142,6 +142,7 @@ services:
       FILTER_DB_USERNAME: ${POSTGRES_USER:-postgres}
       FILTER_DB_PASSWORD: ${POSTGRES_PASSWORD}
       FILTER_JPA_DDL_AUTO: validate
+      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
       FILTER_INTERNAL_API_KEY: ${FILTER_INTERNAL_API_KEY:-}
       FILTER_BLOCK_SANDBOX_OFFERS: ${FILTER_BLOCK_SANDBOX_OFFERS:-true}
       FILTER_MIN_REAL_DISCOUNT_PCT: ${FILTER_MIN_REAL_DISCOUNT_PCT:-15.0}
@@ -173,10 +174,12 @@ services:
         condition: service_healthy
     environment:
       PORT: 3000
-      API_URL: ${VITRINE_API_URL:-http://api-filtros:8081/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&size=100}
+      API_URL: ${VITRINE_API_URL:-http://api-filtros:8081/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&sort=recent&size=200}
       SEARCH_SERVICE_URL: ${SEARCH_SERVICE_URL:-http://api-busca:8080}
       API_KEY: ${FILTER_INTERNAL_API_KEY:-}
       CACHE_MS: ${CACHE_MS:-20000}
+      VITRINE_FRESHNESS_HOURS: ${VITRINE_FRESHNESS_HOURS:-24}
+      RETAILER_AMAZON_PARTNER_TAG: ${RETAILER_AMAZON_PARTNER_TAG:-achoupromo0f-20}
     ports:
       - "${VITRINE_PORT:-3000}:3000"
     healthcheck:

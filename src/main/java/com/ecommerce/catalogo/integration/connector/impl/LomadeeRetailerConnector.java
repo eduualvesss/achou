@@ -66,11 +66,12 @@ public class LomadeeRetailerConnector extends AbstractRetailerConnector {
     @Override
     protected List<UnifiedOffer> executeRealSearch(SearchCriteria criteria) {
         IntegrationProperties.Lomadee lomadee = properties.getLomadee();
+        int safeLimit = Math.max(1, Math.min(50, criteria.limit()));
         UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(lomadee.getApiUrl() + "/affiliate/products")
                 .queryParam("brandId", storeConfig.getBrandId())
                 .queryParam("channelId", lomadee.getSourceId())
                 .queryParam("page", criteria.page())
-                .queryParam("limit", criteria.limit());
+                .queryParam("limit", safeLimit);
         if (notBlank(criteria.keyword())) {
             builder.queryParam("keyword", criteria.keyword());
         }
@@ -163,7 +164,9 @@ public class LomadeeRetailerConnector extends AbstractRetailerConnector {
                 pricing,
                 coupon,
                 new UnifiedOffer.Category(rawItem.path("categoryId").asText(null),
-                        rawItem.path("categoryName").asText("VAREJO_NACIONAL")),
+                        CategoryTaxonomy.resolve(rawItem.path("categoryName").asText(""), title,
+                                retailerId == RetailerId.NETSHOES ? "esporte-e-lazer"
+                                        : (retailerId == RetailerId.KABUM ? "informatica" : CategoryTaxonomy.OUTROS))),
                 null,
                 new UnifiedOffer.Seller(storeConfig.getBrandId(), retailerId.getDisplayName(), true, "VERIFIED_PARTNER"),
                 new UnifiedOffer.Shipping(

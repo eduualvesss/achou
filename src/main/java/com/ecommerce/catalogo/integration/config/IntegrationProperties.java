@@ -138,13 +138,13 @@ public class IntegrationProperties {
         private LomadeeStore casasbahia = new LomadeeStore(false, false, "casasbahia");
         private LomadeeStore americanas = new LomadeeStore(false, false, "americanas");
         private LomadeeStore netshoes = new LomadeeStore(false, false, "netshoes");
-        private VtexStore samsung = new VtexStore(true, false, "https://shop.samsung.com/br", "OrderByTopSaleDESC", "CELULARES", "Samsung Loja Oficial");
-        private VtexStore motorola = new VtexStore(true, false, "https://www.motorola.com.br", "OrderByTopSaleDESC", "CELULARES", "Motorola Oficial");
-        private VtexStore acer = new VtexStore(true, false, "https://br-store.acer.com", "OrderByTopSaleDESC", "INFORMATICA", "Acer Store Oficial");
-        private VtexStore electrolux = new VtexStore(true, false, "https://loja.electrolux.com.br", "OrderByTopSaleDESC", "ELETRODOMESTICOS", "Electrolux Oficial");
-        private VtexStore polishop = new VtexStore(true, false, "https://www.polishop.com.br", "OrderByTopSaleDESC", "ELETROPORTATEIS", "Polishop Oficial");
-        private VtexStore oster = new VtexStore(true, false, "https://www.oster.com.br", "OrderByTopSaleDESC", "ELETROPORTATEIS", "Oster Oficial");
-        private VtexStore philco = new VtexStore(true, false, "https://www.philco.com.br", "OrderByTopSaleDESC", "ELETROPORTATEIS", "Philco Oficial");
+        private VtexStore samsung = new VtexStore(true, false, "https://shop.samsung.com/br", "OrderByTopSaleDESC", "celulares-e-smartphones", "Samsung Loja Oficial");
+        private VtexStore motorola = new VtexStore(true, false, "https://www.motorola.com.br", "OrderByTopSaleDESC", "celulares-e-smartphones", "Motorola Oficial");
+        private VtexStore acer = new VtexStore(true, false, "https://br-store.acer.com", "OrderByTopSaleDESC", "computadores", "Acer Store Oficial");
+        private VtexStore electrolux = new VtexStore(true, false, "https://loja.electrolux.com.br", "OrderByTopSaleDESC", "eletrodomesticos", "Electrolux Oficial");
+        private VtexStore polishop = new VtexStore(true, false, "https://www.polishop.com.br", "OrderByTopSaleDESC", "eletrodomesticos", "Polishop Oficial");
+        private VtexStore oster = new VtexStore(true, false, "https://www.oster.com.br", "OrderByTopSaleDESC", "eletrodomesticos", "Oster Oficial");
+        private VtexStore philco = new VtexStore(true, false, "https://www.philco.com.br", "OrderByTopSaleDESC", "eletrodomesticos", "Philco Oficial");
 
         public Shopee getShopee() { return shopee; }
         public void setShopee(Shopee shopee) { this.shopee = shopee; }
@@ -310,7 +310,7 @@ public class IntegrationProperties {
         private boolean sandboxMode = false;
         private String baseUrl = "";
         private String defaultOrderBy = "OrderByTopSaleDESC";
-        private String defaultCategory = "OUTROS";
+        private String defaultCategory = "outros";
         private String officialSellerName = "";
 
         public VtexStore() {

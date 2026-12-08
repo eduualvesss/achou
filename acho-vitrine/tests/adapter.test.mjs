@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeOffers, parseMoney, normalizeRisk, extractList, storeName} from '../src/adapter.mjs';
+import {normalizeOffers, parseMoney, normalizeRisk, extractList, storeName, computeFreshnessBadge, applyOfferQuery} from '../src/adapter.mjs';
 import {pitch, timeLeft, timeAgo, savings, validOffer} from '../public/domain.js';
 import {demo} from '../src/demo.mjs';
 
@@ -44,6 +44,7 @@ test('API de Filtros: Page<OfertaFiltradaResponse> vira ofertas da vitrine', () 
   assert.ok(validOffer(o));
   assert.equal(o.store, 'Mercado Livre');
   assert.equal(o.category, 'Eletrodomésticos', 'categoria canônica acentuada');
+  assert.equal(o.categorySlug, 'eletrodomesticos');
   assert.equal(o.price, 329.9);
   assert.equal(o.originalPrice, 599.9);
   assert.equal(o.heat, 91.5, 'qualityScore alimenta o calor');
@@ -80,7 +81,8 @@ test('API de Busca: UnifiedOffer aninhado e dados SANDBOX sinalizados', () => {
   assert.equal(o.title, 'Smartphone Samsung Galaxy S24 256GB 5G Preto');
   assert.equal(o.sandbox, true);
   assert.equal(o.store, 'Shopee');
-  assert.equal(o.category, 'Celulares');
+  assert.equal(o.category, 'Celulares e smartphones');
+  assert.equal(o.categorySlug, 'celulares-e-smartphones');
   assert.equal(o.price, 3499);
   assert.equal(o.type, 'Cupom');
   assert.equal(o.couponCode, 'S24OFF');
@@ -184,7 +186,7 @@ test('categorias genéricas dos conectores, originalPrice 0 e installmentText na
     ],
   });
   assert.equal(offers.length, 4);
-  assert.equal(offers[0].category, 'Celulares');
+  assert.equal(offers[0].category, 'Celulares e smartphones');
   assert.equal(offers[0].originalPrice, 450);
   assert.equal(offers[0].installment, '10x de R$ 32,99 sem juros');
   assert.equal(offers[1].category, 'Informática');
@@ -262,4 +264,37 @@ test('adapta boxes AMAZON_SITESTRIPE com tipo SiteStripe Amazon e risco BAIXO', 
   assert.equal(offers[0].type, 'SiteStripe Amazon');
   assert.equal(offers[0].risk, 'BAIXO');
   assert.match(offers[0].riskReason, /SiteStripe/);
+});
+
+test('freshnessBadge server-side NOVO/ATUALIZADO e applyOfferQuery com ordenacao e filtros', () => {
+  const nowMs = Date.parse('2026-12-08T12:00:00Z');
+  assert.equal(computeFreshnessBadge({
+    createdAt: '2026-12-08T08:00:00Z',
+    updatedAt: '2026-12-08T08:00:00Z',
+    nowMs,
+    freshnessHours: 24,
+  }), 'NOVO');
+  assert.equal(computeFreshnessBadge({
+    createdAt: '2026-12-05T08:00:00Z',
+    updatedAt: '2026-12-08T10:00:00Z',
+    nowMs,
+    freshnessHours: 24,
+  }), 'ATUALIZADO');
+  assert.equal(computeFreshnessBadge({
+    createdAt: '2026-12-05T08:00:00Z',
+    updatedAt: '2026-12-08T10:00:00Z',
+    nowMs,
+    freshnessHours: 1,
+  }), null);
+
+  const list = [
+    {...demo[0], id: 'a', price: 300, originalPrice: 500, heat: 80, category: 'Informática', categorySlug: 'informatica', freeShipping: true, couponCode: 'CP10', updatedAt: '2026-12-08T09:00:00Z'},
+    {...demo[0], id: 'b', price: 300, originalPrice: 600, heat: 95, category: 'Games', categorySlug: 'games', freeShipping: false, couponCode: undefined, updatedAt: '2026-12-08T11:00:00Z'},
+    {...demo[0], id: 'c', price: 150, originalPrice: 200, heat: 70, category: 'Informática', categorySlug: 'informatica', freeShipping: true, couponCode: undefined, updatedAt: '2026-12-08T07:00:00Z'},
+  ];
+  assert.deepEqual(applyOfferQuery(list, {sort: 'recent'}, nowMs).map(o => o.id), ['b', 'a', 'c']);
+  assert.deepEqual(applyOfferQuery(list, {sort: 'price_asc'}, nowMs).map(o => o.id), ['c', 'b', 'a']);
+  assert.deepEqual(applyOfferQuery(list, {sort: 'price_desc'}, nowMs).map(o => o.id), ['b', 'a', 'c']);
+  assert.deepEqual(applyOfferQuery(list, {onlyWithCoupon: 'true'}, nowMs).map(o => o.id), ['a']);
+  assert.deepEqual(applyOfferQuery(list, {onlyFreeShipping: 'true', category: 'informatica,games', minPrice: '200'}, nowMs).map(o => o.id), ['a']);
 });

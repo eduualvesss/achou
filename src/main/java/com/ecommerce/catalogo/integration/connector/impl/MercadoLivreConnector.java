@@ -73,10 +73,11 @@ public class MercadoLivreConnector extends AbstractRetailerConnector {
     @Override
     protected List<UnifiedOffer> executeRealSearch(SearchCriteria criteria) {
         IntegrationProperties.MercadoLivre cfg = properties.getRetailers().getMercadolivre();
-        int offset = Math.min(950, (criteria.page() - 1) * criteria.limit());
+        int safeLimit = Math.max(1, Math.min(50, criteria.limit()));
+        int offset = Math.min(950, (criteria.page() - 1) * safeLimit);
         URI searchUri = UriComponentsBuilder.fromHttpUrl(cfg.getApiUrl() + "/sites/MLB/search")
                 .queryParam("q", criteria.keyword().isBlank() ? "ofertas" : criteria.keyword())
-                .queryParam("limit", criteria.limit())
+                .queryParam("limit", safeLimit)
                 .queryParam("offset", offset)
                 .build()
                 .encode()
@@ -166,7 +167,8 @@ public class MercadoLivreConnector extends AbstractRetailerConnector {
                 imageUrl,
                 pricing,
                 null,
-                new UnifiedOffer.Category(rawItem.path("category_id").asText(null), "MLB_CATALOGO"),
+                new UnifiedOffer.Category(rawItem.path("category_id").asText(null),
+                        CategoryTaxonomy.resolve(rawItem.path("domain_id").asText(""), title, CategoryTaxonomy.OUTROS)),
                 new UnifiedOffer.Rating(null, null, rawItem.has("sold_quantity") ? rawItem.path("sold_quantity").asInt() : null),
                 new UnifiedOffer.Seller(
                         rawItem.path("seller").path("id").asText(rawItem.path("seller_id").asText(null)),

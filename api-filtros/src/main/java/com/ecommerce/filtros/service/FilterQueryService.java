@@ -71,21 +71,63 @@ public class FilterQueryService {
             int page,
             int size
     ) {
+        return listOffers(
+                status,
+                retailer != null ? List.of(retailer) : List.of(),
+                List.of(),
+                mode,
+                minScore,
+                null,
+                null,
+                onlyInStock,
+                onlyNotExpired,
+                null,
+                null,
+                search,
+                "score",
+                page,
+                size
+        );
+    }
+
+    public Page<OfertaFiltradaResponse> listOffers(
+            FilterStatus status,
+            List<RetailerId> retailers,
+            List<String> categories,
+            DataSourceMode mode,
+            BigDecimal minScore,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            Boolean onlyInStock,
+            Boolean onlyNotExpired,
+            Boolean onlyFreeShipping,
+            Boolean onlyWithCoupon,
+            String search,
+            String sortParam,
+            int page,
+            int size
+    ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(200, Math.max(1, size));
-        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(
-                Sort.Order.desc("scoreQualidade"),
-                Sort.Order.desc("coletadoEm")
-        ));
+        Pageable pageable = PageRequest.of(safePage, safeSize, resolveSort(sortParam));
 
         Instant now = clock.instant();
+        List<String> retailerNames = retailers == null ? List.of() : retailers.stream().map(RetailerId::name).toList();
+        List<String> categorySlugs = categories == null ? List.of() : categories.stream()
+                .map(CategoryTaxonomy::normalizeFilterSlug)
+                .filter(s -> s != null && !s.isBlank())
+                .toList();
+
         Specification<OfertaExterna> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (status != null) {
                 predicates.add(cb.equal(root.get("statusFiltro"), status));
             }
-            if (retailer != null) {
-                predicates.add(cb.equal(root.get("idLoja"), retailer.name()));
+            if (!retailerNames.isEmpty()) {
+                predicates.add(root.get("idLoja").in(retailerNames));
+            }
+            if (!categorySlugs.isEmpty()) {
+                predicates.add(root.get("categoriaCanonica").in(categorySlugs));
             }
             if (mode != null) {
                 predicates.add(cb.equal(root.get("modoOrigem"), mode));
@@ -93,11 +135,26 @@ public class FilterQueryService {
             if (minScore != null) {
                 predicates.add(cb.greaterThanOrEqualTo(root.get("scoreQualidade"), minScore));
             }
+            if (minPrice != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("precoAtual"), minPrice));
+            }
+            if (maxPrice != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("precoAtual"), maxPrice));
+            }
             if (Boolean.TRUE.equals(onlyInStock)) {
                 predicates.add(cb.isTrue(root.get("emEstoque")));
             }
             if (Boolean.TRUE.equals(onlyNotExpired)) {
                 predicates.add(cb.greaterThan(root.get("expiraEm"), now));
+            }
+            if (Boolean.TRUE.equals(onlyFreeShipping)) {
+                predicates.add(cb.isTrue(root.get("freteGratis")));
+            }
+            if (Boolean.TRUE.equals(onlyWithCoupon)) {
+                predicates.add(cb.or(
+                        cb.and(cb.isNotNull(root.get("codigoCupom")), cb.notEqual(root.get("codigoCupom"), "")),
+                        cb.isNotNull(root.get("valorCupom"))
+                ));
             }
             if (search != null && !search.isBlank()) {
                 String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
@@ -111,6 +168,37 @@ public class FilterQueryService {
         };
 
         return ofertaRepository.findAll(spec, pageable).map(OfertaFiltradaResponse::fromEntity);
+    }
+
+    private static Sort resolveSort(String sortParam) {
+        String key = sortParam == null ? "recent" : sortParam.trim().toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "price_asc", "price" -> Sort.by(
+                    Sort.Order.asc("precoAtual"),
+                    Sort.Order.desc("scoreQualidade"),
+                    Sort.Order.desc("atualizadoEm")
+            );
+            case "price_desc" -> Sort.by(
+                    Sort.Order.desc("precoAtual"),
+                    Sort.Order.desc("scoreQualidade"),
+                    Sort.Order.desc("atualizadoEm")
+            );
+            case "score", "heat", "destaque" -> Sort.by(
+                    Sort.Order.desc("scoreQualidade"),
+                    Sort.Order.desc("atualizadoEm"),
+                    Sort.Order.desc("coletadoEm")
+            );
+            case "discount" -> Sort.by(
+                    Sort.Order.desc("percentualDesconto").nullsLast(),
+                    Sort.Order.desc("scoreQualidade"),
+                    Sort.Order.desc("atualizadoEm")
+            );
+            default -> Sort.by(
+                    Sort.Order.desc("atualizadoEm"),
+                    Sort.Order.desc("scoreQualidade"),
+                    Sort.Order.desc("coletadoEm")
+            );
+        };
     }
 
     public OfertaFiltradaResponse getOfferById(UUID id) {

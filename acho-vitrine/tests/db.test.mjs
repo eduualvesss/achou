@@ -45,10 +45,13 @@ test('mapOfferRow integra com normalizeOffers preservando loja oficial com risco
     status_filtro: 'APPROVED',
     status_publicacao: 'PENDING',
     coletado_em: new Date('2026-12-06T16:00:00Z'),
+    criado_em: new Date('2026-12-06T16:00:00Z'),
+    atualizado_em: new Date('2026-12-06T16:00:00Z'),
     expira_em: new Date('2099-12-06T16:00:00Z'),
   };
 
   const mapped = mapOfferRow(row);
+  assert.equal(mapped.createdAt, '2026-12-06T16:00:00.000Z');
   const res = normalizeOffers([mapped], '2026-12-06T16:05:00.000Z');
   assert.equal(res.offers.length, 1);
   assert.equal(res.offers[0].store, 'Amazon');

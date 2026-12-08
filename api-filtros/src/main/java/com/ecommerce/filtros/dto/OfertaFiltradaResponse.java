@@ -41,6 +41,8 @@ public record OfertaFiltradaResponse(
         boolean isInternational,
         BigDecimal estimatedImportTax,
         String couponCode,
+        String couponDescription,
+        String couponType,
         BigDecimal couponDiscountValue,
         boolean freeShipping,
         BigDecimal minShippingCost,
@@ -59,6 +61,7 @@ public record OfertaFiltradaResponse(
         Instant collectedAt,
         Instant evaluatedAt,
         Instant expiresAt,
+        Instant createdAt,
         Instant updatedAt
 ) {
     public static OfertaFiltradaResponse fromEntity(OfertaExterna e) {
@@ -96,6 +99,8 @@ public record OfertaFiltradaResponse(
                 e.isInternacional(),
                 e.getImpostoEstimado(),
                 e.getCodigoCupom(),
+                e.getDescricaoCupom(),
+                e.getTipoCupom(),
                 e.getValorCupom(),
                 e.isFreteGratis(),
                 e.getCustoFreteMinimo(),
@@ -114,6 +119,7 @@ public record OfertaFiltradaResponse(
                 e.getColetadoEm(),
                 e.getAvaliadoEm(),
                 e.getExpiraEm(),
+                e.getCriadoEm(),
                 e.getAtualizadoEm()
         );
     }

@@ -31,11 +31,11 @@ test('resolveUpstreamConfig deriva endpoints via FILTER_SERVICE_URL e SEARCH_SER
   });
   assert.equal(
     cfg.upstreamUrl,
-    'https://api-filtros.internal/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&size=150',
+    'https://api-filtros.internal/api/v1/filter/offers?status=APPROVED&onlyNotExpired=true&onlyInStock=true&sort=recent&size=200',
   );
   assert.equal(
     cfg.searchCollectUrl,
-    'https://api-busca.internal/ofertas/coletar-e-filtrar?limite=12',
+    'https://api-busca.internal/ofertas/coletar-e-filtrar?limite=50',
   );
   assert.equal(cfg.apiKey, 'segredo-interno');
   assert.equal(cfg.timeoutMs, 45000);

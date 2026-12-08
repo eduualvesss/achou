@@ -388,7 +388,14 @@ public class FilterBatchEvaluationService {
             Instant now
     ) {
         BigDecimal previousCost = existing != null ? existing.getCustoEfetivoBrl() : null;
+        BigDecimal previousPrice = existing != null ? existing.getPrecoAtual() : null;
+        BigDecimal previousOriginal = existing != null ? existing.getPrecoOriginal() : null;
         String previousHash = existing != null ? existing.getHashConteudo() : null;
+        String previousCoupon = existing != null ? existing.getCodigoCupom() : null;
+        String previousCategory = existing != null ? existing.getCategoriaCanonica() : null;
+        boolean previousInStock = existing != null && existing.isEmEstoque();
+        FilterStatus previousStatus = existing != null ? existing.getStatusFiltro() : null;
+        Instant previousUpdatedAt = existing != null ? existing.getAtualizadoEm() : null;
         PublicationStatus previousPubStatus = existing != null ? existing.getStatusPublicacao() : null;
 
         OfertaExterna entity = existing != null ? existing : new OfertaExterna();
@@ -407,10 +414,11 @@ public class FilterBatchEvaluationService {
         entity.setUrlAfiliado(truncate(nonBlankOrDefault(dto.urlAffiliate(), safeOrigUrl), 2048));
         entity.setUrlImagem(truncate(dto.imageUrl(), 2048));
 
+        String rawCanonicalCategory = dto.category() != null ? dto.category().canonicalCategory() : null;
         if (dto.category() != null) {
             entity.setCategoriaExternaId(truncate(dto.category().externalCategoryId(), 80));
-            entity.setCategoriaCanonica(truncate(dto.category().canonicalCategory(), 80));
         }
+        entity.setCategoriaCanonica(truncate(CategoryTaxonomy.resolve(rawCanonicalCategory, entity.getTitulo()), 80));
 
         UnifiedOfferDto.Pricing p = dto.pricing();
         entity.setMoeda(p != null && p.currency() != null ? truncate(p.currency(), 3) : "BRL");
@@ -486,7 +494,26 @@ public class FilterBatchEvaluationService {
         entity.setColetadoEm(collectedAt);
         entity.setAvaliadoEm(now);
         entity.setExpiraEm(expiresAt);
-        entity.setAtualizadoEm(now);
+        if (existing == null) {
+            entity.setCriadoEm(now);
+            entity.setAtualizadoEm(now);
+        } else {
+            if (entity.getCriadoEm() == null) {
+                entity.setCriadoEm(existing.getColetadoEm() != null ? existing.getColetadoEm() : now);
+            }
+            boolean meaningfulChange = !Objects.equals(previousHash, newHash)
+                    || decimalChanged(previousPrice, entity.getPrecoAtual())
+                    || decimalChanged(previousOriginal, entity.getPrecoOriginal())
+                    || !Objects.equals(previousCoupon, entity.getCodigoCupom())
+                    || !Objects.equals(previousCategory, entity.getCategoriaCanonica())
+                    || previousInStock != entity.isEmEstoque()
+                    || previousStatus != outcome.status();
+            if (meaningfulChange || previousUpdatedAt == null) {
+                entity.setAtualizadoEm(now);
+            } else {
+                entity.setAtualizadoEm(previousUpdatedAt);
+            }
+        }
 
         if (!outcome.approved()) {
             entity.setStatusPublicacao(PublicationStatus.NOT_APPLICABLE);
@@ -548,12 +575,20 @@ public class FilterBatchEvaluationService {
         for (OfertaExterna entity : approvedEntities) {
             if ("SENT".equals(shareStatus) && entity.getStatusPublicacao() == PublicationStatus.PENDING) {
                 entity.setStatusPublicacao(PublicationStatus.DISPATCHED);
-                entity.setAtualizadoEm(now);
             } else if ("FAILED_DEGRADED".equals(shareStatus) && entity.getStatusPublicacao() == PublicationStatus.PENDING) {
                 entity.setStatusPublicacao(PublicationStatus.FAILED_DISPATCH);
-                entity.setAtualizadoEm(now);
             }
         }
+    }
+
+    private static boolean decimalChanged(BigDecimal a, BigDecimal b) {
+        if (a == null && b == null) {
+            return false;
+        }
+        if (a == null || b == null) {
+            return true;
+        }
+        return a.compareTo(b) != 0;
     }
 
     private ItemAvaliacaoFiltro buildAuditItem(

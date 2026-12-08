@@ -45,19 +45,64 @@ public class FilterEvaluationController {
     @GetMapping("/offers")
     public Page<OfertaFiltradaResponse> listOffers(
             @RequestParam(required = false) FilterStatus status,
-            @RequestParam(required = false) String retailer,
+            @RequestParam(required = false) List<String> retailer,
+            @RequestParam(required = false) List<String> category,
             @RequestParam(required = false) DataSourceMode mode,
             @RequestParam(required = false) BigDecimal minScore,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(required = false) Boolean onlyInStock,
             @RequestParam(required = false) Boolean onlyNotExpired,
+            @RequestParam(required = false) Boolean onlyFreeShipping,
+            @RequestParam(required = false) Boolean onlyWithCoupon,
             @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "recent") String sort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        RetailerId retailerId = (retailer != null && !retailer.isBlank())
-                ? RetailerId.fromPathOrParam(retailer)
-                : null;
-        return queryService.listOffers(status, retailerId, mode, minScore, onlyInStock, onlyNotExpired, search, page, size);
+        List<RetailerId> retailers = parseRetailers(retailer);
+        List<String> categories = parseCategories(category);
+        return queryService.listOffers(
+                status, retailers, categories, mode, minScore, minPrice, maxPrice,
+                onlyInStock, onlyNotExpired, onlyFreeShipping, onlyWithCoupon, search, sort, page, size
+        );
+    }
+
+    private static List<RetailerId> parseRetailers(List<String> rawTokens) {
+        if (rawTokens == null || rawTokens.isEmpty()) {
+            return List.of();
+        }
+        List<RetailerId> out = new java.util.ArrayList<>();
+        for (String raw : rawTokens) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            for (String token : raw.split(",")) {
+                if (!token.isBlank()) {
+                    out.add(RetailerId.fromPathOrParam(token));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<String> parseCategories(List<String> rawTokens) {
+        if (rawTokens == null || rawTokens.isEmpty()) {
+            return List.of();
+        }
+        List<String> out = new java.util.ArrayList<>();
+        for (String raw : rawTokens) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            for (String token : raw.split(",")) {
+                String slug = CategoryTaxonomy.normalizeFilterSlug(token);
+                if (slug != null) {
+                    out.add(slug);
+                }
+            }
+        }
+        return out;
     }
 
     @GetMapping("/offers/{id}")

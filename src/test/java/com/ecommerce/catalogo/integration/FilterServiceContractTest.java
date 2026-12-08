@@ -148,6 +148,154 @@ class FilterServiceContractTest {
         assertThat(outcome.approvedCount()).isEqualTo(1);
     }
 
+    @Test
+    void deveRejeitarOfertaAmazonSemTagSiteStripeValidaEReescreverQuandoPossivel() {
+        properties.getRetailers().getAmazon().setPartnerTag("achoupromo0f-20");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String okResp = """
+                {
+                  "batchId": "b-amz-guard",
+                  "processedAt": "2026-10-29T23:50:02Z",
+                  "summary": { "received": 2, "approved": 2, "rejected": 0 },
+                  "results": []
+                }
+                """;
+        server.expect(requestTo("http://localhost:8081/api/v1/filter/offers:evaluate-batch"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.offers.length()").value(2))
+                .andExpect(jsonPath("$.offers[0].externalId").value("B09V3KXJPB"))
+                .andExpect(jsonPath("$.offers[0].urlAffiliate").value("https://www.amazon.com.br/dp/B09V3KXJPB?tag=achoupromo0f-20&linkCode=ll1&language=pt_BR"))
+                .andExpect(jsonPath("$.offers[1].externalId").value("B0CS5XYZ99"))
+                .andExpect(jsonPath("$.offers[1].urlAffiliate").value("https://www.amazon.com.br/dp/B0CS5XYZ99?tag=achoupromo0f-20"))
+                .andRespond(withSuccess(okResp, MediaType.APPLICATION_JSON));
+
+        UnifiedOffer invalidAmazonNoAsin = amazonOffer(
+                "SEM-ASIN",
+                "https://evil.example.com/item",
+                "https://evil.example.com/item"
+        );
+        UnifiedOffer amazonWithoutTag = amazonOffer(
+                "B09V3KXJPB",
+                "https://www.amazon.com.br/dp/B09V3KXJPB",
+                "https://www.amazon.com.br/dp/B09V3KXJPB?tag=outra-20"
+        );
+        UnifiedOffer amazonWithValidTag = amazonOffer(
+                "B0CS5XYZ99",
+                "https://www.amazon.com.br/dp/B0CS5XYZ99",
+                "https://www.amazon.com.br/dp/B0CS5XYZ99?tag=achoupromo0f-20"
+        );
+
+        FilterServiceClient client = new FilterServiceClient(properties, builder, fixedClock, "catalogo-promocoes");
+        FilterDispatchOutcome outcome = client.dispatchBatch(
+                List.of(invalidAmazonNoAsin, amazonWithoutTag, amazonWithValidTag), "corr-amz-guard");
+
+        server.verify();
+        assertThat(outcome.status()).isEqualTo("SENT");
+        assertThat(outcome.sentOffersCount()).isEqualTo(2);
+
+        // Quando só há oferta Amazon sem tag e sem forma de gerar SiteStripe, não dispara chamada HTTP
+        RestClient.Builder emptyBuilder = RestClient.builder();
+        MockRestServiceServer emptyServer = MockRestServiceServer.bindTo(emptyBuilder).build();
+        FilterServiceClient emptyClient = new FilterServiceClient(properties, emptyBuilder, fixedClock, "catalogo-promocoes");
+        FilterDispatchOutcome skipped = emptyClient.dispatchBatch(List.of(invalidAmazonNoAsin), "corr-amz-skip");
+        emptyServer.verify();
+        assertThat(skipped.status()).isEqualTo("SKIPPED_EMPTY_OR_ALREADY_SEEN");
+        assertThat(skipped.sentOffersCount()).isZero();
+    }
+
+    @Test
+    void deveParticionarLoteAcimaDeDuzentasOfertasSemQuebrarLoja() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String chunkResp1 = """
+                { "batchId": "c1", "processedAt": "2026-10-29T23:50:02Z", "summary": { "received": 150, "approved": 150, "rejected": 0 }, "results": [] }
+                """;
+        String chunkResp2 = """
+                { "batchId": "c2", "processedAt": "2026-10-29T23:50:03Z", "summary": { "received": 100, "approved": 99, "rejected": 1 }, "results": [] }
+                """;
+        server.expect(requestTo("http://localhost:8081/api/v1/filter/offers:evaluate-batch"))
+                .andExpect(jsonPath("$.offers.length()").value(150))
+                .andExpect(jsonPath("$.fullStoreSync").value(true))
+                .andRespond(withSuccess(chunkResp1, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://localhost:8081/api/v1/filter/offers:evaluate-batch"))
+                .andExpect(jsonPath("$.offers.length()").value(100))
+                .andExpect(jsonPath("$.fullStoreSync").value(true))
+                .andRespond(withSuccess(chunkResp2, MediaType.APPLICATION_JSON));
+
+        List<UnifiedOffer> largeBatch = new java.util.ArrayList<>();
+        for (int i = 0; i < 150; i++) {
+            largeBatch.add(offerForStore(RetailerId.SHOPEE, "SHP-" + i));
+        }
+        for (int i = 0; i < 100; i++) {
+            largeBatch.add(offerForStore(RetailerId.KABUM, "KBM-" + i));
+        }
+
+        FilterServiceClient client = new FilterServiceClient(properties, builder, fixedClock, "catalogo-promocoes");
+        FilterDispatchOutcome outcome = client.dispatchBatch(largeBatch, "corr-chunk", true);
+
+        server.verify();
+        assertThat(outcome.status()).isEqualTo("SENT");
+        assertThat(outcome.sentOffersCount()).isEqualTo(250);
+        assertThat(outcome.approvedCount()).isEqualTo(249);
+        assertThat(outcome.rejectedCount()).isEqualTo(1);
+    }
+
+    private UnifiedOffer amazonOffer(String externalId, String urlOriginal, String urlAffiliate) {
+        Instant now = fixedClock.instant();
+        return new UnifiedOffer(
+                "amz-" + externalId,
+                RetailerId.AMAZON,
+                "AMAZON_CREATORS_API",
+                DataSourceMode.REAL,
+                externalId,
+                null,
+                "SKU-" + externalId,
+                "Produto Amazon " + externalId,
+                urlOriginal,
+                urlAffiliate,
+                "https://m.media-amazon.com/images/I/test.jpg",
+                sampleOffer().pricing(),
+                null,
+                new UnifiedOffer.Category(null, "tecnologia"),
+                sampleOffer().rating(),
+                new UnifiedOffer.Seller("AMAZON_BR", "Amazon.com.br", true, "PRIME"),
+                sampleOffer().shipping(),
+                sampleOffer().stock(),
+                new UnifiedOffer.Timestamps(now, now.plusSeconds(21600)),
+                "sha256:amz" + externalId
+        );
+    }
+
+    private UnifiedOffer offerForStore(RetailerId retailer, String externalId) {
+        Instant now = fixedClock.instant();
+        return new UnifiedOffer(
+                "id-" + externalId,
+                retailer,
+                retailer.name() + "_API",
+                DataSourceMode.REAL,
+                externalId,
+                null,
+                "SKU-" + externalId,
+                "Produto " + externalId,
+                "https://loja.example.com/p/" + externalId,
+                "https://loja.example.com/aff/" + externalId,
+                "https://cdn.example.com/img.jpg",
+                sampleOffer().pricing(),
+                null,
+                new UnifiedOffer.Category(null, "informatica"),
+                sampleOffer().rating(),
+                sampleOffer().seller(),
+                sampleOffer().shipping(),
+                sampleOffer().stock(),
+                new UnifiedOffer.Timestamps(now, now.plusSeconds(21600)),
+                "sha256:" + externalId
+        );
+    }
+
     private UnifiedOffer sampleOffer() {
         Instant now = fixedClock.instant();
         return new UnifiedOffer(

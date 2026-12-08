@@ -20,7 +20,6 @@ import java.math.RoundingMode;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.text.Normalizer;
 import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.Instant;
@@ -93,27 +92,46 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
 
     @Override
     protected List<UnifiedOffer> executeRealSearch(SearchCriteria criteria) {
-        int size = Math.max(36, Math.min(48, criteria.limit() * 4));
-        int page = Math.max(1, criteria.page());
-        int from = (page - 1) * size;
-        int to = from + size - 1;
+        int targetLimit = Math.max(1, Math.min(50, criteria.limit()));
+        int pageSize = criteria.limit() > 12 ? 50 : Math.max(36, Math.min(48, criteria.limit() * 4));
+        int basePage = Math.max(1, criteria.page());
+        int maxPages = criteria.limit() > 12 ? 2 : 1;
 
-        UriComponentsBuilder builder = UriComponentsBuilder
-                .fromHttpUrl(trimTrailingSlash(storeConfig.getBaseUrl()) + "/api/catalog_system/pub/products/search")
-                .queryParam("_from", from)
-                .queryParam("_to", to);
+        List<UnifiedOffer> collected = new ArrayList<>();
+        Set<String> seenIds = new HashSet<>();
+        for (int p = 0; p < maxPages && collected.size() < targetLimit; p++) {
+            int page = basePage + p;
+            int from = (page - 1) * pageSize;
+            int to = from + pageSize - 1;
 
-        if (notBlank(criteria.keyword())) {
-            builder.queryParam("ft", criteria.keyword().trim());
-        } else {
-            String orderBy = notBlank(storeConfig.getDefaultOrderBy())
-                    ? storeConfig.getDefaultOrderBy()
-                    : "OrderByTopSaleDESC";
-            builder.queryParam("O", orderBy);
+            UriComponentsBuilder builder = UriComponentsBuilder
+                    .fromHttpUrl(trimTrailingSlash(storeConfig.getBaseUrl()) + "/api/catalog_system/pub/products/search")
+                    .queryParam("_from", from)
+                    .queryParam("_to", to);
+
+            if (notBlank(criteria.keyword())) {
+                builder.queryParam("ft", criteria.keyword().trim());
+            } else {
+                String orderBy = notBlank(storeConfig.getDefaultOrderBy())
+                        ? storeConfig.getDefaultOrderBy()
+                        : "OrderByTopSaleDESC";
+                builder.queryParam("O", orderBy);
+            }
+
+            JsonNode arr = executeVtexGet(builder.build().encode().toUri());
+            if (!arr.isArray() || arr.isEmpty()) {
+                break;
+            }
+            for (UnifiedOffer offer : parseProducts(arr, DataSourceMode.REAL)) {
+                if (seenIds.add(offer.externalId())) {
+                    collected.add(offer);
+                }
+            }
+            if (arr.size() < pageSize) {
+                break;
+            }
         }
-
-        JsonNode arr = executeVtexGet(builder.build().encode().toUri());
-        return parseProducts(arr, DataSourceMode.REAL);
+        return collected;
     }
 
     @Override
@@ -424,65 +442,8 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
     }
 
     private String resolveCanonicalCategory(JsonNode categories, String title) {
-        StringBuilder sb = new StringBuilder();
-        if (categories.isArray() && !categories.isEmpty()) {
-            sb.append(categories.get(0).asText("")).append(' ');
-        }
-        sb.append(title == null ? "" : title);
-        String text = Normalizer.normalize(sb.toString(), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}", "")
-                .toLowerCase(Locale.ROOT);
-
-        if (text.contains("smartphone") || text.contains("celular") || text.contains("galaxy s")
-                || text.contains("galaxy a") || text.contains("galaxy z") || text.contains("moto g")
-                || text.contains("edge ") || text.contains("razr") || text.contains("tablet")
-                || text.contains("galaxy tab")) {
-            return "CELULARES";
-        }
-        if (text.contains("notebook") || text.contains("monitor") || text.contains("desktop")
-                || text.contains("teclado") || text.contains("mouse") || text.contains("ssd")
-                || text.contains("chromebook") || text.contains("predator") || text.contains("nitro")
-                || text.contains("aspire") || text.contains("informatica")) {
-            return "INFORMATICA";
-        }
-        if (text.contains("smart tv") || text.contains("televisor") || text.contains("oled")
-                || text.contains("qled") || text.contains("uhd") || text.contains("tv ")) {
-            return "TV_E_VIDEO";
-        }
-        if (text.contains("fone") || text.contains("buds") || text.contains("headset")
-                || text.contains("soundbar") || text.contains("caixa de som")) {
-            return "AUDIO";
-        }
-        if (text.contains("console") || text.contains("playstation") || text.contains("xbox")
-                || text.contains("nintendo") || text.contains("gamer")) {
-            return "GAMES";
-        }
-        if (text.contains("geladeira") || text.contains("refrigerador") || text.contains("lavadora")
-                || text.contains("maquina de lavar") || text.contains("lava e seca") || text.contains("fogao")
-                || text.contains("cooktop") || text.contains("micro-ondas") || text.contains("lava-loucas")
-                || text.contains("ar-condicionado") || text.contains("eletrodomesticos")) {
-            return "ELETRODOMESTICOS";
-        }
-        if (text.contains("airfryer") || text.contains("air fryer") || text.contains("fritadeira")
-                || text.contains("cafeteira") || text.contains("aspirador") || text.contains("liquidificador")
-                || text.contains("panela") || text.contains("batedeira") || text.contains("forno")
-                || text.contains("ventilador") || text.contains("ferro") || text.contains("cozinha")) {
-            return "ELETROPORTATEIS";
-        }
-        if (text.contains("secador") || text.contains("chapinha") || text.contains("escova")
-                || text.contains("barbeador") || text.contains("beleza") || text.contains("modelador")) {
-            return "BELEZA";
-        }
-        if (text.contains("pet")) {
-            return "PET";
-        }
-        if (text.contains("casa") || text.contains("colchao") || text.contains("travesseiro")) {
-            return "CASA";
-        }
-        if (text.contains("moda") || text.contains("camiseta") || text.contains("tenis")) {
-            return "MODA";
-        }
-        return notBlank(storeConfig.getDefaultCategory()) ? storeConfig.getDefaultCategory() : "OUTROS";
+        String rawCat = (categories.isArray() && !categories.isEmpty()) ? categories.get(0).asText("") : "";
+        return CategoryTaxonomy.resolve(rawCat, title, storeConfig.getDefaultCategory());
     }
 
     private String cleanEan(String rawEan) {
