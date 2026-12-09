@@ -472,7 +472,7 @@ public class ShopeeConnector extends AbstractRetailerConnector {
             return loadCuratedCatalog().stream()
                     .filter(item -> isActiveCuratedItem(item, now))
                     .filter(item -> matchesExternalId(item, cleanId))
-                    .map(item -> safeBuildCuratedOffer(item, true))
+                    .map(this::safeBuildCuratedOffer)
                     .flatMap(Optional::stream)
                     .findFirst();
         }
@@ -516,7 +516,7 @@ public class ShopeeConnector extends AbstractRetailerConnector {
             if (!normalizedQuery.isEmpty() && !matchesCuratedItem(item, normalizedQuery)) {
                 continue;
             }
-            safeBuildCuratedOffer(item, true).ifPresent(results::add);
+            safeBuildCuratedOffer(item).ifPresent(results::add);
             if (results.size() >= limit) {
                 break;
             }
@@ -541,10 +541,13 @@ public class ShopeeConnector extends AbstractRetailerConnector {
     }
 
     private boolean isActiveCuratedItem(ShopeeAffiliateOfferRequest item, Instant now) {
-        if (item == null || item.collectedAt() == null || item.expiresAt() == null) {
+        if (item == null) {
             return false;
         }
-        if (item.collectedAt().isAfter(item.expiresAt())) {
+        if (item.expiresAt() == null) {
+            return true;
+        }
+        if (item.collectedAt() != null && item.collectedAt().isAfter(item.expiresAt())) {
             return false;
         }
         return item.expiresAt().isAfter(now);
@@ -557,9 +560,9 @@ public class ShopeeConnector extends AbstractRetailerConnector {
         return extractItemId(item.productUrl()).map(cleanId::equals).orElse(false);
     }
 
-    private Optional<UnifiedOffer> safeBuildCuratedOffer(ShopeeAffiliateOfferRequest item, boolean requireExplicitCollectedAt) {
+    private Optional<UnifiedOffer> safeBuildCuratedOffer(ShopeeAffiliateOfferRequest item) {
         try {
-            return Optional.of(buildCuratedOffer(item, requireExplicitCollectedAt));
+            return Optional.of(buildCuratedOffer(item));
         } catch (RegraDeNegocioException ex) {
             log.warn("Item curado Shopee ignorado (externalId={}): {}", item != null ? item.externalId() : null, ex.getMessage());
             return Optional.empty();
@@ -567,10 +570,6 @@ public class ShopeeConnector extends AbstractRetailerConnector {
     }
 
     public UnifiedOffer buildCuratedOffer(ShopeeAffiliateOfferRequest req) {
-        return buildCuratedOffer(req, false);
-    }
-
-    private UnifiedOffer buildCuratedOffer(ShopeeAffiliateOfferRequest req, boolean requireExplicitCollectedAt) {
         if (req == null) {
             throw new RegraDeNegocioException("Payload Shopee obrigatório");
         }
@@ -591,15 +590,9 @@ public class ShopeeConnector extends AbstractRetailerConnector {
         }
 
         Instant now = clock.instant();
-        Instant collectedAt = req.collectedAt();
-        if (collectedAt == null) {
-            if (requireExplicitCollectedAt) {
-                throw new RegraDeNegocioException("collectedAt é obrigatório no catálogo curado Shopee");
-            }
-            collectedAt = now;
-        }
-        Instant expiresAt = req.expiresAt();
-        if (expiresAt == null || !expiresAt.isAfter(now)) {
+        Instant collectedAt = req.collectedAt() != null ? req.collectedAt() : now;
+        Instant expiresAt = req.expiresAt() != null ? req.expiresAt() : now.plusSeconds(24 * 3600L);
+        if (!expiresAt.isAfter(now)) {
             throw new RegraDeNegocioException("Oferta Shopee vencida ou sem expiresAt válido");
         }
         if (collectedAt.isAfter(expiresAt)) {

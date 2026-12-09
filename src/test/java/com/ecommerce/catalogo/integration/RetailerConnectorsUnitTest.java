@@ -1153,6 +1153,7 @@ class RetailerConnectorsUnitTest {
         cfg.setCuratedCatalogEnabled(true);
         cfg.setAppId("");
         cfg.setAppSecret("");
+        cfg.setAffiliateId("18334641346");
 
         Clock activeClock = Clock.fixed(Instant.parse("2026-12-09T12:00:00Z"), ZoneOffset.UTC);
         ShopeeConnector connector = new ShopeeConnector(
@@ -1163,19 +1164,24 @@ class RetailerConnectorsUnitTest {
         assertThat(connector.checkHealth().operationalStatus()).isEqualTo("UP_REAL");
 
         List<UnifiedOffer> offers = connector.search(
-                new SearchCriteria("", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 10));
-        assertThat(offers).hasSize(5);
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 50));
+        assertThat(offers).hasSize(14);
         assertThat(offers).allSatisfy(offer -> {
             assertThat(offer.retailer()).isEqualTo(RetailerId.SHOPEE);
             assertThat(offer.connectorSource()).isEqualTo("SHOPEE_CURATED");
             assertThat(offer.dataSourceMode()).isEqualTo(DataSourceMode.REAL);
             assertThat(offer.urlAffiliate()).startsWith("https://s.shopee.com.br/");
+            assertThat(ShopeeConnector.isValidShopeeAffiliateUrl(offer.urlAffiliate(), "18334641346")).isTrue();
             assertThat(offer.shipping()).isNull();
             assertThat(offer.stock()).isNotNull();
             assertThat(offer.stock().inStock()).isTrue();
             assertThat(offer.stock().availableQuantity()).isNull();
-            assertThat(offer.timestamps().collectedAt()).isNotNull();
-            assertThat(offer.timestamps().expiresAt()).isAfter(activeClock.instant());
+            assertThat(offer.pricing()).isNotNull();
+            assertThat(offer.pricing().discountPercentage()).isGreaterThanOrEqualTo(new BigDecimal("15.00"));
+            assertThat(offer.rating()).isNotNull();
+            assertThat(offer.rating().averageStars()).isGreaterThanOrEqualTo(new BigDecimal("4.2"));
+            assertThat(offer.timestamps().collectedAt()).isEqualTo(activeClock.instant());
+            assertThat(offer.timestamps().expiresAt()).isEqualTo(activeClock.instant().plusSeconds(86400));
         });
 
         List<UnifiedOffer> creatinaOnly = connector.search(
@@ -1185,13 +1191,48 @@ class RetailerConnectorsUnitTest {
         assertThat(creatinaOnly.get(0).seller().isOfficialStore()).isTrue();
         assertThat(connector.getOffer("18699254225")).isPresent();
 
-        // Após a validade de 24h, nenhuma oferta vencida pode continuar publicada
-        Clock expiredClock = Clock.fixed(Instant.parse("2026-12-11T00:00:00Z"), ZoneOffset.UTC);
-        ShopeeConnector expiredConnector = new ShopeeConnector(
-                properties, resilience, normalizer, deduplicator, expiredClock, RestClient.builder(), objectMapper);
-        assertThat(expiredConnector.search(
-                new SearchCriteria("", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 10))).isEmpty();
-        assertThat(expiredConnector.getOffer("18699254225")).isEmpty();
+        // Catálogo contínuo (sem expiresAt fixo) renova collectedAt e expiresAt a cada coleta igual Amazon SiteStripe
+        Clock futureClock = Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC);
+        ShopeeConnector renewedConnector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, futureClock, RestClient.builder(), objectMapper);
+        List<UnifiedOffer> renewed = renewedConnector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 50));
+        assertThat(renewed).hasSize(14);
+        assertThat(renewed).allSatisfy(offer -> {
+            assertThat(offer.timestamps().collectedAt()).isEqualTo(futureClock.instant());
+            assertThat(offer.timestamps().expiresAt()).isEqualTo(futureClock.instant().plusSeconds(86400));
+        });
+
+        // Ofertas com expiresAt explícito vencido continuam sendo bloqueadas em search e getOffer
+        Clock datedClock = Clock.fixed(Instant.parse("2026-12-10T12:00:00Z"), ZoneOffset.UTC);
+        ShopeeConnector datedConnector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, datedClock, RestClient.builder(), objectMapper) {
+            @Override
+            protected List<ShopeeAffiliateOfferRequest> loadCuratedCatalog() {
+                Instant past = datedClock.instant().minusSeconds(60);
+                Instant future = datedClock.instant().plusSeconds(3600);
+                return List.of(
+                        new ShopeeAffiliateOfferRequest(
+                                "https://shopee.com.br/product/1/11111", "https://s.shopee.com.br/expirado1",
+                                "11111", "Oferta Expirada", new BigDecimal("50.00"), new BigDecimal("100.00"),
+                                null, "outros", true, null, null, null, null, null, null, null,
+                                new BigDecimal("4.8"), null, 100, datedClock.instant().minusSeconds(7200), past,
+                                null, null, null, null, null, false),
+                        new ShopeeAffiliateOfferRequest(
+                                "https://shopee.com.br/product/1/22222", null,
+                                "22222", "Oferta Vigente", new BigDecimal("60.00"), new BigDecimal("100.00"),
+                                null, "outros", true, null, null, null, null, null, null, null,
+                                new BigDecimal("4.8"), null, 100, datedClock.instant().minusSeconds(300), future,
+                                null, null, null, null, null, false)
+                );
+            }
+        };
+        List<UnifiedOffer> activeDated = datedConnector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 10));
+        assertThat(activeDated).hasSize(1);
+        assertThat(activeDated.get(0).externalId()).isEqualTo("22222");
+        assertThat(datedConnector.getOffer("11111")).isEmpty();
+        assertThat(datedConnector.getOffer("22222")).isPresent();
     }
 
     @Test
