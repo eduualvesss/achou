@@ -67,7 +67,7 @@ public class LomadeeRetailerConnector extends AbstractRetailerConnector {
     protected List<UnifiedOffer> executeRealSearch(SearchCriteria criteria) {
         IntegrationProperties.Lomadee lomadee = properties.getLomadee();
         int safeLimit = Math.max(1, Math.min(50, criteria.limit()));
-        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(lomadee.getApiUrl() + "/affiliate/products")
+        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(lomadee.getApiUrl() + "/affiliate/products")
                 .queryParam("brandId", storeConfig.getBrandId())
                 .queryParam("channelId", lomadee.getSourceId())
                 .queryParam("page", criteria.page())
@@ -92,7 +92,7 @@ public class LomadeeRetailerConnector extends AbstractRetailerConnector {
     protected Optional<UnifiedOffer> executeRealGetOffer(String externalId) {
         IntegrationProperties.Lomadee lomadee = properties.getLomadee();
         String cleanId = externalId.replace("SANDBOX-", "");
-        URI uri = UriComponentsBuilder.fromHttpUrl(lomadee.getApiUrl() + "/affiliate/products/" + cleanId)
+        URI uri = UriComponentsBuilder.fromUriString(lomadee.getApiUrl() + "/affiliate/products/" + cleanId)
                 .queryParam("channelId", lomadee.getSourceId())
                 .build()
                 .encode()

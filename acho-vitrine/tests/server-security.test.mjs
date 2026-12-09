@@ -95,6 +95,8 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
       API_KEY: 'chave-teste-vitrine',
       SEARCH_API_KEY: 'chave-teste-busca',
       RETAILER_AMAZON_PARTNER_TAG: 'segredo-tag-20',
+      RETAILER_SHOPEE_AFFILIATE_ID: '99887766554',
+      RETAILER_SHOPEE_SUB_ID: 'subteste',
       COLLECT_COOLDOWN_MS: '0',
       COLLECT_RATE_MAX: '2',
     },
@@ -126,6 +128,9 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     assert.equal(rootBody.includes('achoupromo0f-20'), false, 'HTML não deve expor tag Amazon');
     assert.equal(rootBody.includes('segredo-tag-20'), false, 'HTML não deve expor partnerTag');
     assert.equal(rootBody.includes('achovitrine'), false, 'HTML não deve expor subId Shopee');
+    assert.equal(rootBody.includes('18334641346'), false, 'HTML não deve expor affiliateId Shopee padrão');
+    assert.equal(rootBody.includes('99887766554'), false, 'HTML não deve expor affiliateId Shopee configurado');
+    assert.equal(rootBody.includes('subteste'), false, 'HTML não deve expor subId Shopee configurado');
 
     const asset = await fetch(`http://127.0.0.1:${vitrinePort}/images/logo.svg`);
     assert.equal(asset.status, 200);
@@ -141,7 +146,11 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     assert.equal(healthJson.amazon?.partnerTag, undefined, 'partnerTag não deve ser exposta em /health');
     assert.equal(healthJson.amazon?.shareEnabled, true);
     assert.equal(healthJson.shopee?.enabled, true);
+    assert.equal(healthJson.shopee?.shareEnabled, true);
+    assert.equal(healthJson.shopee?.mode, 'sitestripe');
+    assert.ok(Array.isArray(healthJson.shopee?.shortcuts) && healthJson.shopee.shortcuts.length >= 6);
     assert.equal(healthJson.shopee?.subId, undefined, 'subId Shopee não deve ser exposto em /health');
+    assert.equal(healthJson.shopee?.affiliateId, undefined, 'affiliateId Shopee não deve ser exposto em /health');
     assert.equal(healthJson.freshnessHours, 24);
     assert.equal(healthJson.refreshPolicy?.onLoad, true);
     assert.equal(healthJson.refreshPolicy?.intervalMinutes, 30);
@@ -152,6 +161,8 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     assert.equal(offersRes.status, 200);
     const offersJson = await offersRes.json();
     assert.equal(offersJson.amazon?.partnerTag, undefined, 'partnerTag não deve ser exposta em /api/offers');
+    assert.equal(offersJson.shopee?.affiliateId, undefined, 'affiliateId não deve ser exposto em /api/offers');
+    assert.ok(Array.isArray(offersJson.shopee?.shortcuts) && offersJson.shopee.shortcuts.length >= 6);
     assert.equal(offersJson.offers.length, 2);
     assert.equal(offersJson.offers[0].id, 'off-2', 'mais recente (ATUALIZADO) aparece no topo');
     assert.equal(offersJson.offers[0].freshnessBadge, 'ATUALIZADO');
@@ -166,6 +177,20 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     const goRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/amazon/go?shortcut=deals`, {redirect: 'manual'});
     assert.equal(goRes.status, 302);
     assert.equal(goRes.headers.get('location'), 'https://www.amazon.com.br/gp/goldbox?tag=segredo-tag-20&linkCode=ll1&language=pt_BR');
+
+    const shpGoDeals = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/go?shortcut=deals`, {redirect: 'manual'});
+    assert.equal(shpGoDeals.status, 302);
+    assert.equal(
+      shpGoDeals.headers.get('location'),
+      'https://s.shopee.com.br/an_redir?origin_link=https%3A%2F%2Fshopee.com.br%2Fflash_sale&affiliate_id=99887766554&sub_id=subteste',
+    );
+
+    const shpGoCoupons = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/go?shortcut=coupons`, {redirect: 'manual'});
+    assert.equal(shpGoCoupons.status, 302);
+    assert.equal(
+      shpGoCoupons.headers.get('location'),
+      'https://s.shopee.com.br/an_redir?origin_link=https%3A%2F%2Fshopee.com.br%2Fm%2Fcupons-diarios&affiliate_id=99887766554&sub_id=subteste',
+    );
 
     const rootGzip = await fetch(`http://127.0.0.1:${vitrinePort}/`, {
       headers: {'Accept-Encoding': 'gzip'},
@@ -210,6 +235,29 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
       body: JSON.stringify({input: 'http://127.0.0.1/admin'}),
     });
     assert.equal(shpSsrf.status, 400);
+
+    // SiteStripe Shopee: URL de produto vira Universal Link oficial com affiliate_id do servidor e busca gera link afiliado
+    const shpSiteStripeProduct = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/sitestripe-link`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({input: 'https://shopee.com.br/Creatina-i.1242044379.18699254225?sp_atk=noise'}),
+    });
+    assert.equal(shpSiteStripeProduct.status, 200);
+    const shpSiteStripeJson = await shpSiteStripeProduct.json();
+    assert.equal(shpSiteStripeJson.ok, true);
+    assert.equal(shpSiteStripeJson.itemId, '18699254225');
+    assert.equal(shpSiteStripeJson.affiliateId, undefined);
+    assert.equal(
+      shpSiteStripeJson.url,
+      'https://s.shopee.com.br/an_redir?origin_link=https%3A%2F%2Fshopee.com.br%2Fproduct%2F1242044379%2F18699254225&affiliate_id=99887766554&sub_id=subteste',
+    );
+
+    const shpSiteStripeBad = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/sitestripe-link`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({input: 'http://169.254.169.254/latest/meta-data'}),
+    });
+    assert.equal(shpSiteStripeBad.status, 400);
 
     // 1a coleta forçada -> 200 + encaminha X-Internal-Api-Key da api-busca e forcarAtualizacao=true
     const c1 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect?force=1`, {method: 'POST'});

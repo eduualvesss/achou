@@ -175,9 +175,13 @@ public class OfferSearchOrchestratorService {
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("retailer", RetailerId.SHOPEE.name());
         resp.put("termo", safeTermo);
-        resp.put("searchUrl", shopee.buildPublicSearchUrl(safeTermo));
+        resp.put("searchUrl", shopee.buildSiteStripeSearchUrl(safeTermo));
+        resp.put("flashSaleUrl", shopee.buildSiteStripeFlashSaleUrl());
+        resp.put("couponsUrl", shopee.buildSiteStripeCouponsUrl());
+        resp.put("officialStoreUrl", shopee.buildSiteStripeOfficialStoreUrl());
         resp.put("affiliatePortalUrl", ShopeeConnector.AFFILIATE_CUSTOM_LINK_PORTAL_URL);
-        resp.put("affiliateAttributionIncluded", false);
+        resp.put("affiliateAttributionIncluded", shopee.hasAffiliateId());
+        resp.put("shareEnabled", shopee.hasAffiliateId());
         resp.put("allowedAffiliateDomains", List.of("s.shopee.com.br", "shope.ee", "shp.ee"));
         resp.put("recommendedSubId", shopee.getEffectiveSubId());
         resp.put("openApiConfigured", shopee.hasOpenApiCredentials());

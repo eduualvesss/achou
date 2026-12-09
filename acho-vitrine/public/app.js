@@ -1,4 +1,4 @@
-import {money,discount,filterOffers,safeLink,safeImage,risks,pitch,timeLeft,timeAgo,isShareableStore,buildOfferShareData,buildAmazonSupportShareData,classifyAmazonInput,isAmazonMobileShortLink,normalizeStoreSearchTerm} from './domain.js';
+import {money,discount,filterOffers,safeLink,safeImage,risks,pitch,timeLeft,timeAgo,isShareableStore,buildOfferShareData,buildAmazonSupportShareData,classifyAmazonInput,isAmazonMobileShortLink,buildShopeeSupportShareData,classifyShopeeInput,isShopeeShortLink,normalizeStoreSearchTerm} from './domain.js';
 
 const $=id=>document.getElementById(id);
 const NS='http://www.w3.org/2000/svg';
@@ -32,6 +32,15 @@ const DEFAULT_AMAZON_SHORTCUTS=[
   {id:'games',label:'Games',path:'/api/amazon/go?q=playstation+nintendo+xbox'},
 ];
 
+const DEFAULT_SHOPEE_SHORTCUTS=[
+  {id:'deals',label:'Ofertas Relâmpago',path:'/api/shopee/go?shortcut=deals'},
+  {id:'coupons',label:'Cupons do Dia',path:'/api/shopee/go?shortcut=coupons'},
+  {id:'official',label:'Shopee Oficial',path:'/api/shopee/go?shortcut=official'},
+  {id:'celulares',label:'Celulares',path:'/api/shopee/go?q=smartphone'},
+  {id:'informatica',label:'Informática',path:'/api/shopee/go?q=notebook+ssd+monitor'},
+  {id:'casa',label:'Casa & Cozinha',path:'/api/shopee/go?q=air+fryer+cafeteira'},
+];
+
 const QUICK_SEARCH_PRESETS=[
   {label:'Air Fryer',term:'Air Fryer'},
   {label:'Mouse',term:'Mouse'},
@@ -45,9 +54,10 @@ const QUICK_SEARCH_PRESETS=[
   {label:'Cafeteira',term:'Cafeteira'},
   {label:'Celular',term:'Celular'},
   {label:'Amazon',store:'Amazon'},
+  {label:'Shopee',store:'Shopee'},
 ];
 
-const state={items:[],categories:new Set(),stores:new Set(),hot:false,onlyWithCoupon:false,onlyFreeShipping:false,savedOnly:false,pageSize:initialPageSize,limit:pageStep(initialPageSize),mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,searching:false,searchTerm:'',collection:null,lastCollectAt:0,amazon:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_AMAZON_SHORTCUTS},amazonTouched:false,deepLinkHandled:false,resolvedAmazonLinks:new Map(),availableStores:['Amazon']};
+const state={items:[],categories:new Set(),stores:new Set(),hot:false,onlyWithCoupon:false,onlyFreeShipping:false,savedOnly:false,pageSize:initialPageSize,limit:pageStep(initialPageSize),mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,searching:false,searchTerm:'',collection:null,lastCollectAt:0,amazon:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_AMAZON_SHORTCUTS},amazonTouched:false,shopee:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_SHOPEE_SHORTCUTS},shopeeTouched:false,deepLinkHandled:false,resolvedAmazonLinks:new Map(),resolvedShopeeLinks:new Map(),availableStores:['Amazon','Shopee']};
 const OFFERS_CACHE_KEY='acho:offers_cache_v2';
 const OFFERS_CACHE_MAX_AGE_MS=1800_000;
 function readCachedOffers(){
@@ -69,6 +79,7 @@ function saveCachedOffers(data){
       fetchedAt:data.fetchedAt,
       mode:'live',
       amazon:data.amazon,
+      shopee:data.shopee,
       offers:data.offers.slice(0,150),
     }));
   }catch{}
@@ -371,6 +382,19 @@ function syncAmazonStrip(){
     }));
   }
 }
+function syncShopeeStrip(){
+  const row=$('shopeeShortcuts');
+  const shortcuts=Array.isArray(state.shopee?.shortcuts)&&state.shopee.shortcuts.length
+    ?state.shopee.shortcuts
+    :DEFAULT_SHOPEE_SHORTCUTS;
+  if(row){
+    row.replaceChildren(...shortcuts.map(item=>{
+      const a=el('a','amazon-shortcut');a.href=item.path||'/api/shopee/go?shortcut=deals';a.target='_blank';a.rel='noopener noreferrer sponsored';
+      a.append(el('span','',item.label),icon('arrow'));
+      return a;
+    }));
+  }
+}
 
 /* ── Salvos e feedback ───────────────────────────────────────────────────── */
 function persist(){try{localStorage.setItem(SAVED_KEY,JSON.stringify([...saved]))}catch{}$('count').textContent=saved.size;$('saved').classList.toggle('has-items',saved.size>0)}
@@ -523,6 +547,13 @@ function emptyState(){
     amz.append(el('span','',qVal?`Buscar "${qVal}" na Amazon`:'Ver Ofertas do Dia na Amazon'),icon('arrow'));
     actions.append(amz);
   }
+  if(state.stores.has('Shopee')||qVal){
+    const shp=el('a','btn btn-outline');
+    shp.href=qVal?`/api/shopee/go?q=${encodeURIComponent(qVal)}`:'/api/shopee/go?shortcut=deals';
+    shp.target='_blank';shp.rel='noopener noreferrer sponsored';
+    shp.append(el('span','',qVal?`Buscar "${qVal}" na Shopee`:'Ver Ofertas Relâmpago na Shopee'),icon('arrow'));
+    actions.append(shp);
+  }
   box.append(actions);
   return box;
 }
@@ -633,10 +664,12 @@ function apply(data,{quiet=false}={}){
   const first=!state.loaded;
   state.items=data.offers;state.mode=data.mode;state.snapshot=JSON.stringify(data.offers);state.loaded=true;
   if(data.amazon){state.amazon=data.amazon;syncAmazonStrip()}
+  if(data.shopee){state.shopee=data.shopee;syncShopeeStrip()}
   if(data.collection)state.collection=data.collection;
   paintStatus(data);
   const stores=new Set(state.items.map(o=>o.store));
   if(state.amazon?.enabled)stores.add('Amazon');
+  if(state.shopee?.enabled)stores.add('Shopee');
   renderStoreChips([...stores].sort());
   options('type',[...new Set(state.items.map(o=>o.type))].sort(),'Todos');
   categories();stats(first);
@@ -708,6 +741,7 @@ async function triggerProductSearch(rawTerm){
   }
   $('q').value=label;
   if(!state.amazonTouched&&$('amazonQuery'))$('amazonQuery').value=label;
+  if(!state.shopeeTouched&&$('shopeeQuery'))$('shopeeQuery').value=label;
   update({transition:false});
   if($('vitrine')?.getBoundingClientRect().top>innerHeight*.7){
     $('vitrine').scrollIntoView({behavior:calm()?'auto':'smooth'});
@@ -934,10 +968,11 @@ $('searchLiveBtn')?.addEventListener('click',()=>{
 $('q').addEventListener('input',()=>{
   clearTimeout(searchTimer);
   if(!state.amazonTouched&&$('amazonQuery'))$('amazonQuery').value=$('q').value;
+  if(!state.shopeeTouched&&$('shopeeQuery'))$('shopeeQuery').value=$('q').value;
   syncQuickSearches();syncSearchButtons();
   searchTimer=setTimeout(()=>update(),160);
 });
-$('q').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('q').value){$('q').value='';if(!state.amazonTouched&&$('amazonQuery')){$('amazonQuery').value='';hideAmazonPreview()}update()}});
+$('q').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('q').value){$('q').value='';if(!state.amazonTouched&&$('amazonQuery')){$('amazonQuery').value='';hideAmazonPreview()}if(!state.shopeeTouched&&$('shopeeQuery')){$('shopeeQuery').value='';hideShopeePreview()}update()}});
 $('amazonQuery')?.addEventListener('input',()=>{state.amazonTouched=Boolean($('amazonQuery').value.trim());refreshAmazonPreviewFromInput()});
 $('amazonQuery')?.addEventListener('paste',()=>setTimeout(()=>refreshAmazonPreviewFromInput({immediate:true}),10));
 $('amazonConvert')?.addEventListener('click',async()=>{
@@ -993,6 +1028,136 @@ $('amazonShare')?.addEventListener('click',async()=>{
   const data={title:'Link Amazon · Achô',text:resolved.shareText||fallbackShare.text,url:resolved.url};
   sharePayload({...data,successMessage:'Link Amazon copiado para compartilhar!'});
 });
+
+function hideShopeePreview(){
+  const box=$('shopeePreview');
+  if(box)box.hidden=true;
+}
+function showShopeePreview({badge,note,url,label=''}){
+  const box=$('shopeePreview');
+  if(!box||!url)return;
+  $('shopeePreviewStatus').textContent=badge;
+  $('shopeePreviewNote').textContent=note;
+  $('shopeePreviewUrl').textContent=url;
+  $('shopeePreviewOpen').href=url;
+  const share=buildShopeeSupportShareData(url,label);
+  $('shopeePreviewWa').href=share.whatsappUrl;
+  box.hidden=false;
+}
+async function resolveShopeeInput(rawInput,{silent=false}={}){
+  const input=String(rawInput||'').trim();
+  const info=classifyShopeeInput(input);
+  if(info.kind==='external_url'){
+    if(!silent)toast('Cole um link oficial da Shopee Brasil (shopee.com.br ou s.shopee.com.br) ou digite o produto.','alert');
+    return null;
+  }
+  if(state.resolvedShopeeLinks.has(input))return state.resolvedShopeeLinks.get(input);
+  const res=await fetch('/api/shopee/sitestripe-link',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',Accept:'application/json'},
+    body:JSON.stringify({input}),
+    signal:AbortSignal.timeout(7000),
+  });
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok||!data.ok||!data.url){
+    if(!silent)toast(data.error||'Não foi possível gerar o link Shopee agora.','alert');
+    return null;
+  }
+  const resolved={
+    ok:true,
+    kind:data.kind||info.kind,
+    shopId:data.shopId||null,
+    itemId:data.itemId||null,
+    resolvedFromShortLink:Boolean(data.resolvedFromShortLink),
+    url:data.url,
+    shareText:data.shareText||'',
+    whatsappUrl:data.whatsappUrl||'',
+    label:info.kind==='search'?input:(data.itemId?`Produto ${data.itemId}`:''),
+  };
+  state.resolvedShopeeLinks.set(input,resolved);
+  return resolved;
+}
+let shopeePreviewTimer;
+function refreshShopeePreviewFromInput({immediate=false}={}){
+  clearTimeout(shopeePreviewTimer);
+  const raw=$('shopeeQuery')?.value?.trim()||'';
+  if(!raw){hideShopeePreview();return}
+  const info=classifyShopeeInput(raw);
+  if(info.kind==='external_url'){hideShopeePreview();return}
+  const run=async()=>{
+    const resolved=await resolveShopeeInput(raw,{silent:!immediate});
+    if($('shopeeQuery')?.value?.trim()!==raw)return;
+    if(resolved?.url){
+      showShopeePreview({
+        badge:resolved.itemId?`Produto ${resolved.itemId} · SiteStripe pronto`:(resolved.resolvedFromShortLink?'Link curto convertido · SiteStripe':'Link Shopee · SiteStripe pronto'),
+        note:'Link oficial com seu apoio ao Achô ativado na Shopee Brasil.',
+        url:resolved.url,
+        label:resolved.label,
+      });
+    }
+  };
+  if(info.kind==='product'||info.kind==='shopee_url'||isShopeeShortLink(raw)||immediate){
+    if(immediate)void run();
+    else shopeePreviewTimer=setTimeout(run,350);
+  }else{
+    hideShopeePreview();
+  }
+}
+$('shopeeQuery')?.addEventListener('input',()=>{state.shopeeTouched=Boolean($('shopeeQuery').value.trim());refreshShopeePreviewFromInput()});
+$('shopeeQuery')?.addEventListener('paste',()=>setTimeout(()=>refreshShopeePreviewFromInput({immediate:true}),10));
+$('shopeeConvert')?.addEventListener('click',async()=>{
+  const raw=$('shopeeQuery')?.value?.trim()||'';
+  const resolved=await resolveShopeeInput(raw);
+  if(resolved?.url){
+    showShopeePreview({
+      badge:resolved.itemId?`Produto ${resolved.itemId} · SiteStripe pronto`:(!raw?'Ofertas Relâmpago · SiteStripe pronto':'Link Shopee pronto'),
+      note:'Tudo certo! Abra o link abaixo para comprar apoiando o Achô (ou copie e compartilhe).',
+      url:resolved.url,
+      label:resolved.label,
+    });
+    toast('Link Shopee de apoio gerado!','sparkle');
+  }
+});
+$('shopeeForm')?.addEventListener('submit',async e=>{
+  e.preventDefault();
+  const raw=$('shopeeQuery')?.value?.trim()||'';
+  const info=classifyShopeeInput(raw);
+  if(info.kind==='external_url'){
+    toast('Cole um link oficial da Shopee Brasil (shopee.com.br ou s.shopee.com.br) ou digite o produto.','alert');
+    return;
+  }
+  if(!isShopeeShortLink(raw)){
+    const target=raw?`/api/shopee/go?input=${encodeURIComponent(raw)}`:'/api/shopee/go?shortcut=deals';
+    window.open(target,'_blank','noopener,noreferrer');
+    return;
+  }
+  const resolved=await resolveShopeeInput(raw);
+  if(resolved?.url){
+    showShopeePreview({
+      badge:resolved.itemId?`Produto ${resolved.itemId} · SiteStripe pronto`:'Link Shopee pronto',
+      note:'Link convertido! Clique em "Comprar apoiando o Achô" abaixo caso o navegador bloqueie nova aba.',
+      url:resolved.url,
+      label:resolved.label,
+    });
+    window.open(resolved.url,'_blank','noopener,noreferrer');
+  }
+});
+async function copyShopeeLink(){
+  const resolved=await resolveShopeeInput($('shopeeQuery')?.value);
+  if(!resolved?.url)return;
+  try{await navigator.clipboard.writeText(resolved.url);toast('Link Shopee SiteStripe copiado!','copy')}
+  catch{toast('Link gerado: '+resolved.url,'alert')}
+}
+$('shopeeCopy')?.addEventListener('click',copyShopeeLink);
+$('shopeePreviewCopy')?.addEventListener('click',copyShopeeLink);
+$('shopeeShare')?.addEventListener('click',async()=>{
+  const raw=$('shopeeQuery')?.value?.trim()||'';
+  const resolved=await resolveShopeeInput(raw);
+  if(!resolved?.url)return;
+  const fallbackShare=buildShopeeSupportShareData(resolved.url,resolved.label);
+  const data={title:'Link Shopee · Achô',text:resolved.shareText||fallbackShare.text,url:resolved.url};
+  sharePayload({...data,successMessage:'Link Shopee copiado para compartilhar!'});
+});
 for(const id of ['type','risk','sort'])$(id).addEventListener('change',()=>update({transition:true}));
 for(const id of ['minPrice','maxPrice'])$(id)?.addEventListener('input',()=>{clearTimeout(rangeTimer);rangeTimer=setTimeout(()=>update(),220)});
 $('discount').addEventListener('input',()=>{paintRange();clearTimeout(rangeTimer);rangeTimer=setTimeout(()=>update(),120)});
@@ -1028,6 +1193,6 @@ setInterval(poll,POLL_MS);
 setInterval(()=>tick(),30000);
 
 if($('pageSize'))$('pageSize').value=state.pageSize;
-syncAmazonStrip();syncQuickSearches();syncSearchButtons();persist();paintRange();
-options('risk',risks,'Todos');renderStoreChips(['Amazon']);options('type',[],'Todos');
+syncAmazonStrip();syncShopeeStrip();syncQuickSearches();syncSearchButtons();persist();paintRange();
+options('risk',risks,'Todos');renderStoreChips(['Amazon','Shopee']);options('type',[],'Todos');
 load();

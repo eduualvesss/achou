@@ -187,6 +187,7 @@ public class IntegrationProperties {
         private String apiUrl = "https://open-api.affiliate.shopee.com.br/graphql";
         private String appId = "";
         private String appSecret = "";
+        private String affiliateId = "";
         private String subId = "achovitrine";
 
         public boolean isEnabled() { return enabled; }
@@ -201,6 +202,8 @@ public class IntegrationProperties {
         public void setAppId(String appId) { this.appId = appId; }
         public String getAppSecret() { return appSecret; }
         public void setAppSecret(String appSecret) { this.appSecret = appSecret; }
+        public String getAffiliateId() { return affiliateId; }
+        public void setAffiliateId(String affiliateId) { this.affiliateId = affiliateId; }
         public String getSubId() { return subId; }
         public void setSubId(String subId) { this.subId = subId; }
     }

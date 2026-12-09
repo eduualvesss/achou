@@ -105,7 +105,7 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
             int to = from + pageSize - 1;
 
             UriComponentsBuilder builder = UriComponentsBuilder
-                    .fromHttpUrl(trimTrailingSlash(storeConfig.getBaseUrl()) + "/api/catalog_system/pub/products/search")
+                    .fromUriString(trimTrailingSlash(storeConfig.getBaseUrl()) + "/api/catalog_system/pub/products/search")
                     .queryParam("_from", from)
                     .queryParam("_to", to);
 
@@ -138,7 +138,7 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
     protected Optional<UnifiedOffer> executeRealGetOffer(String externalId) {
         String cleanId = externalId.replace("SANDBOX-", "").trim();
         URI uri = UriComponentsBuilder
-                .fromHttpUrl(trimTrailingSlash(storeConfig.getBaseUrl()) + "/api/catalog_system/pub/products/search")
+                .fromUriString(trimTrailingSlash(storeConfig.getBaseUrl()) + "/api/catalog_system/pub/products/search")
                 .queryParam("fq", "productId:" + cleanId)
                 .build()
                 .encode()
@@ -280,7 +280,7 @@ public class VtexPublicRetailerConnector extends AbstractRetailerConnector {
         List<String> texts = new ArrayList<>();
         JsonNode clusters = product != null ? product.path("clusterHighlights") : null;
         if (clusters != null && clusters.isObject()) {
-            clusters.fields().forEachRemaining(entry -> texts.add(entry.getValue().asText("")));
+            clusters.properties().forEach(entry -> texts.add(entry.getValue().asText("")));
         }
         if (commercialOffer != null && commercialOffer.isObject()) {
             for (String field : List.of("PromotionTeasers", "Teasers")) {

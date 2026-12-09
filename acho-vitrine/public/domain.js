@@ -186,6 +186,62 @@ export function buildAmazonSupportShareData(url,label=''){
   return {title,text,url,whatsappUrl:`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`};
 }
 
+export function extractShopeeIds(input){
+  const raw=String(input||'').trim();
+  if(!raw)return {shopId:null,itemId:null};
+  const m1=raw.match(/\/(?:product|opaanlp)\/(\d+)\/(\d+)/i);
+  if(m1)return {shopId:m1[1],itemId:m1[2]};
+  const m2=raw.match(/-i\.(\d+)\.(\d+)/i);
+  if(m2)return {shopId:m2[1],itemId:m2[2]};
+  return {shopId:null,itemId:null};
+}
+
+export function isShopeeShortLink(input){
+  const raw=String(input||'').trim();
+  if(!/^https?:\/\//i.test(raw))return false;
+  const safe=safeLink(raw);
+  if(!safe)return false;
+  try{
+    const u=new URL(safe);
+    const host=u.hostname.toLowerCase();
+    if(host==='shope.ee'||host==='shp.ee')return true;
+    return host==='s.shopee.com.br'&&u.pathname!=='/an_redir'&&u.pathname!=='/an_redir/';
+  }catch{return false}
+}
+
+export function classifyShopeeInput(input=''){
+  const raw=String(input||'').trim();
+  if(!raw)return {kind:'empty',shopId:null,itemId:null};
+  if(isShopeeShortLink(raw))return {kind:'shortlink',shopId:null,itemId:null};
+  if(/^https?:\/\//i.test(raw)){
+    const safe=safeLink(raw);
+    if(safe){
+      const u=new URL(safe);
+      const host=u.hostname.toLowerCase();
+      if(host==='s.shopee.com.br'&&(u.pathname==='/an_redir'||u.pathname==='/an_redir/')){
+        const origin=u.searchParams.get('origin_link')||'';
+        const {shopId,itemId}=extractShopeeIds(origin);
+        return {kind:itemId?'product':'shopee_url',shopId,itemId};
+      }
+      if(host==='shopee.com.br'||host==='www.shopee.com.br'){
+        const {shopId,itemId}=extractShopeeIds(safe);
+        return {kind:itemId?'product':'shopee_url',shopId,itemId};
+      }
+    }
+    return {kind:'external_url',shopId:null,itemId:null};
+  }
+  const {shopId,itemId}=extractShopeeIds(raw);
+  if(itemId)return {kind:'product',shopId,itemId};
+  return {kind:'search',shopId:null,itemId:null};
+}
+
+export function buildShopeeSupportShareData(url,label=''){
+  const clean=String(label||'').trim();
+  const title='Link Shopee · Achô';
+  const text=clean?`Confira "${clean}" na Shopee Brasil pelo link do Achô`:'Compre na Shopee Brasil apoiando o Achô (mesmo preço pra você!)';
+  return {title,text,url,whatsappUrl:`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`};
+}
+
 export function timeLeft(expiresAt,now=Date.now()){
   if(expiresAt==null)return '';
   const ms=Date.parse(expiresAt)-now;if(!Number.isFinite(ms)||ms<=0)return '';

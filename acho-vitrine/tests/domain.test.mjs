@@ -15,6 +15,10 @@ import {
   normalizeStoreSearchTerm,
   buildOfferShareData,
   buildAmazonSupportShareData,
+  extractShopeeIds,
+  isShopeeShortLink,
+  classifyShopeeInput,
+  buildShopeeSupportShareData,
 } from '../public/domain.js';
 import {
   buildAmazonSiteStripeUrl,
@@ -118,4 +122,24 @@ test('busca inteligente por produtos: airfyers, mousepad, tv e multi-token', () 
   assert.deepEqual(filterOffers(catalog, {q: 'mousepad'}).map(o => o.id), ['mp-1']);
   assert.deepEqual(filterOffers(catalog, {q: 'mouse logitech'}).map(o => o.id), ['ms-1']);
   assert.deepEqual(filterOffers(catalog, {q: 'tv'}).map(o => o.id), ['tv-1']);
+});
+
+test('public/domain.js não expõe ID Shopee e helpers SiteStripe Shopee ficam no servidor', () => {
+  assert.equal('DEFAULT_SHOPEE_AFFILIATE_ID' in domain, false);
+  assert.equal('DEFAULT_SHOPEE_SUB_ID' in domain, false);
+  assert.equal('buildShopeeSiteStripeUrl' in domain, false);
+
+  assert.deepEqual(extractShopeeIds('https://shopee.com.br/product/1242044379/18699254225'), {
+    shopId: '1242044379',
+    itemId: '18699254225',
+  });
+  assert.equal(isShopeeShortLink('https://s.shopee.com.br/3VmSFnOUcg'), true);
+  assert.equal(isShopeeShortLink('https://s.shopee.com.br/an_redir?origin_link=x&affiliate_id=1'), false);
+  assert.equal(classifyShopeeInput('https://shopee.com.br/Creatina-i.1242044379.18699254225').kind, 'product');
+  assert.equal(classifyShopeeInput('https://s.shopee.com.br/3VmSFnOUcg').kind, 'shortlink');
+  assert.equal(classifyShopeeInput('https://evil.example.com/p').kind, 'external_url');
+  assert.equal(classifyShopeeInput('air fryer').kind, 'search');
+
+  const support = buildShopeeSupportShareData('https://s.shopee.com.br/an_redir?origin_link=https%3A%2F%2Fshopee.com.br%2Fflash_sale&affiliate_id=99999', 'Air Fryer');
+  assert.ok(support.whatsappUrl.startsWith('https://wa.me/?text='));
 });

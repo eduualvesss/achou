@@ -75,7 +75,7 @@ public class MercadoLivreConnector extends AbstractRetailerConnector {
         IntegrationProperties.MercadoLivre cfg = properties.getRetailers().getMercadolivre();
         int safeLimit = Math.max(1, Math.min(50, criteria.limit()));
         int offset = Math.min(950, (criteria.page() - 1) * safeLimit);
-        URI searchUri = UriComponentsBuilder.fromHttpUrl(cfg.getApiUrl() + "/sites/MLB/search")
+        URI searchUri = UriComponentsBuilder.fromUriString(cfg.getApiUrl() + "/sites/MLB/search")
                 .queryParam("q", criteria.keyword().isBlank() ? "ofertas" : criteria.keyword())
                 .queryParam("limit", safeLimit)
                 .queryParam("offset", offset)
@@ -99,7 +99,7 @@ public class MercadoLivreConnector extends AbstractRetailerConnector {
     protected Optional<UnifiedOffer> executeRealGetOffer(String externalId) {
         IntegrationProperties.MercadoLivre cfg = properties.getRetailers().getMercadolivre();
         String cleanId = externalId.replace("SANDBOX-", "");
-        URI itemUri = UriComponentsBuilder.fromHttpUrl(cfg.getApiUrl() + "/items")
+        URI itemUri = UriComponentsBuilder.fromUriString(cfg.getApiUrl() + "/items")
                 .queryParam("ids", cleanId)
                 .build()
                 .encode()

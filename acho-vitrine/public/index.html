@@ -8,12 +8,12 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Achô">
 <meta property="og:title" content="Achô — Achô, economizou! Ofertas reais em tempo real">
-<meta property="og:description" content="Curadoria inteligente de ofertas em tempo real com filtro antifraude, lojas oficiais verificadas e busca integrada na Amazon Brasil.">
+<meta property="og:description" content="Curadoria inteligente de ofertas em tempo real com filtro antifraude, lojas oficiais verificadas e busca integrada na Amazon e Shopee Brasil.">
 <meta property="og:url" content="https://acho-ofertas.vercel.app">
 <meta property="og:image" content="https://acho-ofertas.vercel.app/images/og-share.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Achô — Achô, economizou!">
-<meta name="twitter:description" content="Ofertas reais em tempo real com filtro antifraude e busca oficial na Amazon Brasil.">
+<meta name="twitter:description" content="Ofertas reais em tempo real com filtro antifraude e busca oficial na Amazon e Shopee Brasil.">
 <meta name="twitter:image" content="https://acho-ofertas.vercel.app/images/og-share.png">
 <title>Achô. | Seu próximo achado</title>
 <link rel="icon" href="/images/mark.svg" type="image/svg+xml">
@@ -82,41 +82,79 @@
     <button id="refreshNow" class="refresh-btn" type="button" title="Acionar coleta em tempo real nas lojas"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span>Atualizar agora</span></button>
   </div>
 
-  <section class="amazon-strip" id="amazonStrip" aria-labelledby="amazonStripTitle">
-    <div class="amazon-strip-head">
-      <div class="amazon-strip-title-wrap">
-        <span class="amazon-badge">Amazon · SiteStripe</span>
-        <h2 id="amazonStripTitle">SiteStripe do Achô · Busque ou cole um produto da Amazon</h2>
-        <span class="amazon-share-pill">Compartilhamento ativo</span>
+  <div class="affiliate-strips">
+    <section class="amazon-strip" id="amazonStrip" aria-labelledby="amazonStripTitle">
+      <div class="amazon-strip-head">
+        <div class="amazon-strip-title-wrap">
+          <span class="amazon-badge">Amazon · SiteStripe</span>
+          <h2 id="amazonStripTitle">SiteStripe do Achô · Busque ou cole um produto da Amazon</h2>
+          <span class="amazon-share-pill">Compartilhamento ativo</span>
+        </div>
+        <p class="amazon-disclaimer">Vai comprar algo na Amazon? Busque aqui ou cole o link do produto para gerar seu link de apoio — você paga o mesmo preço e ajuda o Achô.</p>
       </div>
-      <p class="amazon-disclaimer">Vai comprar algo na Amazon? Busque aqui ou cole o link do produto para gerar seu link de apoio — você paga o mesmo preço e ajuda o Achô.</p>
-    </div>
-    <form id="amazonForm" class="amazon-form">
-      <label class="amazon-input-wrap" for="amazonQuery">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="amazonQuery" type="search" placeholder="Busque um produto ou cole o link da Amazon (ex.: amazon.com.br/dp/... ou a.co/d/...)" aria-label="Buscar ou converter link da Amazon Brasil pelo SiteStripe do Achô" autocomplete="off" enterkeyhint="search">
-      </label>
-      <div class="amazon-form-actions">
-        <button id="amazonGo" class="btn btn-plum" type="submit">Abrir na Amazon <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
-        <button id="amazonConvert" class="btn btn-lime" type="button" title="Converter link ou produto Amazon para link SiteStripe de apoio"><span>Gerar link de apoio</span></button>
-        <button id="amazonCopy" class="btn btn-outline" type="button" title="Copiar link de associado Amazon SiteStripe"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg><span>Copiar link</span></button>
-        <button id="amazonShare" class="btn btn-outline" type="button" title="Compartilhar link da busca Amazon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>Compartilhar</span></button>
+      <form id="amazonForm" class="amazon-form">
+        <label class="amazon-input-wrap" for="amazonQuery">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="amazonQuery" type="search" placeholder="Busque um produto ou cole o link da Amazon (ex.: amazon.com.br/dp/... ou a.co/d/...)" aria-label="Buscar ou converter link da Amazon Brasil pelo SiteStripe do Achô" autocomplete="off" enterkeyhint="search">
+        </label>
+        <div class="amazon-form-actions">
+          <button id="amazonGo" class="btn btn-plum" type="submit">Abrir na Amazon <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
+          <button id="amazonConvert" class="btn btn-lime" type="button" title="Converter link ou produto Amazon para link SiteStripe de apoio"><span>Gerar link de apoio</span></button>
+          <button id="amazonCopy" class="btn btn-outline" type="button" title="Copiar link de associado Amazon SiteStripe"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg><span>Copiar link</span></button>
+          <button id="amazonShare" class="btn btn-outline" type="button" title="Compartilhar link da busca Amazon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>Compartilhar</span></button>
+        </div>
+      </form>
+      <div id="amazonPreview" class="amazon-preview" hidden>
+        <div class="amazon-preview-info">
+          <span id="amazonPreviewStatus" class="amazon-preview-badge">Link SiteStripe pronto</span>
+          <p id="amazonPreviewNote" class="amazon-preview-note">Link direto com seu apoio ativado na Amazon Brasil.</p>
+          <code id="amazonPreviewUrl" class="amazon-preview-url"></code>
+        </div>
+        <div class="amazon-preview-actions">
+          <a id="amazonPreviewOpen" class="btn btn-lime" href="/api/amazon/go?shortcut=deals" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+          <button id="amazonPreviewCopy" class="btn btn-outline" type="button">Copiar link</button>
+          <a id="amazonPreviewWa" class="btn btn-outline wa-wide" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        </div>
       </div>
-    </form>
-    <div id="amazonPreview" class="amazon-preview" hidden>
-      <div class="amazon-preview-info">
-        <span id="amazonPreviewStatus" class="amazon-preview-badge">Link SiteStripe pronto</span>
-        <p id="amazonPreviewNote" class="amazon-preview-note">Link direto com seu apoio ativado na Amazon Brasil.</p>
-        <code id="amazonPreviewUrl" class="amazon-preview-url"></code>
+      <div id="amazonShortcuts" class="amazon-shortcuts" aria-label="Atalhos Amazon SiteStripe"></div>
+    </section>
+
+    <section class="shopee-strip" id="shopeeStrip" aria-labelledby="shopeeStripTitle">
+      <div class="amazon-strip-head">
+        <div class="amazon-strip-title-wrap">
+          <span class="shopee-badge">Shopee · SiteStripe</span>
+          <h2 id="shopeeStripTitle">SiteStripe da Shopee · Busque promoções, cupons ou cole um link</h2>
+          <span class="amazon-share-pill">Compartilhamento ativo</span>
+        </div>
+        <p class="amazon-disclaimer">Vai comprar algo na Shopee? Busque produtos, promoções, cupons ou cole o link oficial para gerar seu link de apoio pelo mesmo preço.</p>
       </div>
-      <div class="amazon-preview-actions">
-        <a id="amazonPreviewOpen" class="btn btn-lime" href="/api/amazon/go?shortcut=deals" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
-        <button id="amazonPreviewCopy" class="btn btn-outline" type="button">Copiar link</button>
-        <a id="amazonPreviewWa" class="btn btn-outline wa-wide" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+      <form id="shopeeForm" class="amazon-form">
+        <label class="amazon-input-wrap" for="shopeeQuery">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="shopeeQuery" type="search" placeholder="Busque um produto ou cole o link da Shopee (ex.: shopee.com.br/... ou s.shopee.com.br/...)" aria-label="Buscar ou converter link da Shopee Brasil pelo SiteStripe do Achô" autocomplete="off" enterkeyhint="search">
+        </label>
+        <div class="amazon-form-actions">
+          <button id="shopeeGo" class="btn btn-plum" type="submit">Abrir na Shopee <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
+          <button id="shopeeConvert" class="btn btn-lime" type="button" title="Converter link ou produto Shopee para link de afiliado do Achô"><span>Gerar link de apoio</span></button>
+          <button id="shopeeCopy" class="btn btn-outline" type="button" title="Copiar link de afiliado Shopee"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg><span>Copiar link</span></button>
+          <button id="shopeeShare" class="btn btn-outline" type="button" title="Compartilhar link da busca Shopee"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>Compartilhar</span></button>
+        </div>
+      </form>
+      <div id="shopeePreview" class="amazon-preview" hidden>
+        <div class="amazon-preview-info">
+          <span id="shopeePreviewStatus" class="amazon-preview-badge">Link Shopee pronto</span>
+          <p id="shopeePreviewNote" class="amazon-preview-note">Link direto com seu apoio ativado na Shopee Brasil.</p>
+          <code id="shopeePreviewUrl" class="amazon-preview-url"></code>
+        </div>
+        <div class="amazon-preview-actions">
+          <a id="shopeePreviewOpen" class="btn btn-lime" href="/api/shopee/go?shortcut=deals" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+          <button id="shopeePreviewCopy" class="btn btn-outline" type="button">Copiar link</button>
+          <a id="shopeePreviewWa" class="btn btn-outline wa-wide" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        </div>
       </div>
-    </div>
-    <div id="amazonShortcuts" class="amazon-shortcuts" aria-label="Atalhos Amazon SiteStripe"></div>
-  </section>
+      <div id="shopeeShortcuts" class="amazon-shortcuts" aria-label="Atalhos Shopee SiteStripe"></div>
+    </section>
+  </div>
 
   <section class="quick-search-bar" aria-label="Buscas populares de produtos">
     <span class="quick-search-label">Buscar produto:</span>

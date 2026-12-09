@@ -122,12 +122,23 @@ class ExpansaoApiIntegrationTest {
         mockMvc.perform(get("/ofertas/shopee/link-busca").param("termo", "creatina"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.retailer").value("SHOPEE"))
-                .andExpect(jsonPath("$.searchUrl").value("https://shopee.com.br/search?keyword=creatina"))
+                .andExpect(jsonPath("$.searchUrl").value(startsWith("https://s.shopee.com.br/an_redir?origin_link=")))
+                .andExpect(jsonPath("$.flashSaleUrl").value(startsWith("https://s.shopee.com.br/an_redir?origin_link=")))
+                .andExpect(jsonPath("$.couponsUrl").value(startsWith("https://s.shopee.com.br/an_redir?origin_link=")))
+                .andExpect(jsonPath("$.officialStoreUrl").value(startsWith("https://s.shopee.com.br/an_redir?origin_link=")))
                 .andExpect(jsonPath("$.affiliatePortalUrl").value("https://affiliate.shopee.com.br/offer/custom_link"))
-                .andExpect(jsonPath("$.affiliateAttributionIncluded").value(false))
+                .andExpect(jsonPath("$.affiliateAttributionIncluded").value(true))
+                .andExpect(jsonPath("$.shareEnabled").value(true))
                 .andExpect(jsonPath("$.recommendedSubId").value("achovitrine"))
                 .andExpect(jsonPath("$.appSecret").doesNotExist())
-                .andExpect(jsonPath("$.appId").doesNotExist());
+                .andExpect(jsonPath("$.appId").doesNotExist())
+                .andExpect(jsonPath("$.affiliateId").doesNotExist());
+
+        mockMvc.perform(get("/ofertas/shopee/sitestripe-busca").param("termo", "air fryer"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.retailer").value("SHOPEE"))
+                .andExpect(jsonPath("$.searchUrl").value(startsWith("https://s.shopee.com.br/an_redir?origin_link=")))
+                .andExpect(jsonPath("$.affiliateAttributionIncluded").value(true));
 
         String futureExpiresAt = java.time.Instant.now().plusSeconds(3600).toString();
         String validPayload = """
@@ -157,6 +168,23 @@ class ExpansaoApiIntegrationTest {
                 .andExpect(jsonPath("$.offer.connectorSource").value("SHOPEE_CURATED"))
                 .andExpect(jsonPath("$.offer.urlAffiliate").value("https://s.shopee.com.br/3VmSFnOUcg"))
                 .andExpect(jsonPath("$.filterDispatch.status").value("SKIPPED_BY_REQUEST"));
+
+        String autoAffiliatePayload = """
+                {
+                  "productUrl": "https://shopee.com.br/product/1242044379/18699254225",
+                  "title": "Creatina Monohidratada Pura 300g Dark Lab",
+                  "currentPrice": 39.90,
+                  "originalPrice": 74.90,
+                  "expiresAt": "%s",
+                  "sendToFilter": false
+                }
+                """.formatted(futureExpiresAt);
+
+        mockMvc.perform(post("/ofertas/shopee/manual")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(autoAffiliatePayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offer.urlAffiliate").value(startsWith("https://s.shopee.com.br/an_redir?origin_link=")));
 
         String invalidLinkPayload = """
                 {

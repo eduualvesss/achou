@@ -96,7 +96,7 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
 
         Map<String, UnifiedOffer> byId = new LinkedHashMap<>();
         for (int p = 0; p < pageCount && byId.size() < targetLimit; p++) {
-            UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(publicApiUrl)
+            UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(publicApiUrl)
                     .queryParam("page_number", basePage + p)
                     .queryParam("page_size", pageSize)
                     .queryParam("facet_filters", HAS_OFFER_FILTER_B64)

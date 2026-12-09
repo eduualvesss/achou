@@ -12,6 +12,11 @@ import {
 } from './src/amazon.mjs';
 import {
   ALLOWED_SHOPEE_AFFILIATE_HOSTS,
+  resolveServerShopeeAffiliateId,
+  resolveServerShopeeSubId,
+  buildShopeeSiteStripeUrl,
+  shopeeSiteStripeShortcuts,
+  resolveShopeeSiteStripeLink,
   validateShopeeLink,
 } from './src/shopee.mjs';
 import {
@@ -45,6 +50,8 @@ const COMPRESSIBLE_MIME = /^(application\/json|text\/|image\/svg\+xml)/;
 const csp = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'";
 
 const serverAmazonTag = resolveServerAmazonTag(process.env);
+const serverShopeeAffiliateId = resolveServerShopeeAffiliateId(process.env);
+const serverShopeeSubId = resolveServerShopeeSubId(process.env);
 const publicAmazonConfig = {
   enabled: true,
   shareEnabled: true,
@@ -52,8 +59,10 @@ const publicAmazonConfig = {
 };
 const publicShopeeConfig = {
   enabled: true,
-  mode: 'curated',
+  shareEnabled: true,
+  mode: 'sitestripe',
   affiliateDomains: [...ALLOWED_SHOPEE_AFFILIATE_HOSTS],
+  shortcuts: shopeeSiteStripeShortcuts(serverShopeeAffiliateId, serverShopeeSubId).map(({id, label, path}) => ({id, label, path})),
 };
 
 const RETRY_STATUSES = new Set([502, 503, 504]);
@@ -96,7 +105,7 @@ async function fetchDirectDatabase() {
   if (!Array.isArray(rows)) return null;
   const result = normalizeOffers(rows, fetchedAt, {freshnessHours});
   if (!result) throw Error('contrato: resposta direta do banco inválida');
-  return {status: 200, body: {mode: 'live', source: 'direct-db', fetchedAt, freshnessHours, amazon: publicAmazonConfig, ...result}};
+  return {status: 200, body: {mode: 'live', source: 'direct-db', fetchedAt, freshnessHours, amazon: publicAmazonConfig, shopee: publicShopeeConfig, ...result}};
 }
 
 function buildUpstreamUrlWithQuery(baseUrl, queryParams) {
@@ -140,7 +149,7 @@ async function fetchUpstream(queryParams = null) {
   if (!result) throw Error('contrato: nenhuma lista de ofertas na resposta');
   if (result.rejected) console.warn(`Achô: ${result.rejected} registro(s) ignorado(s) por dados incompletos ou inválidos.`);
   if (!result.offers.length && result.rejected) throw Error('contrato: nenhum registro válido');
-  return {status: 200, body: {mode: 'live', source: 'api-filtros', fetchedAt, freshnessHours, amazon: publicAmazonConfig, ...result}};
+  return {status: 200, body: {mode: 'live', source: 'api-filtros', fetchedAt, freshnessHours, amazon: publicAmazonConfig, shopee: publicShopeeConfig, ...result}};
 }
 
 let cache = null;
@@ -234,6 +243,7 @@ async function offers({forceFresh = false, searchParams = null} = {}) {
         rejected: 0,
         blocked: 0,
         amazon: publicAmazonConfig,
+        shopee: publicShopeeConfig,
         offers: demoOffers,
       },
     };
@@ -494,6 +504,26 @@ async function resolveAmazonGoRedirect(searchParams) {
   return {status: 302, location: resolved.body.url};
 }
 
+async function resolveShopeeGoRedirect(searchParams) {
+  const shortcut = searchParams.get('shortcut');
+  if (shortcut) {
+    const found = shopeeSiteStripeShortcuts(serverShopeeAffiliateId, serverShopeeSubId).find(s => s.id === shortcut);
+    if (found) return {status: 302, location: found.url};
+  }
+  const input = (searchParams.get('input') ?? searchParams.get('q') ?? '').trim().slice(0, 600);
+  if (!input) {
+    return {status: 302, location: buildShopeeSiteStripeUrl('', serverShopeeAffiliateId, serverShopeeSubId)};
+  }
+  const resolved = await resolveShopeeSiteStripeLink(input, {
+    affiliateId: serverShopeeAffiliateId,
+    subId: serverShopeeSubId,
+  });
+  if (resolved.status !== 200 || !resolved.body?.url) {
+    return {status: resolved.status || 400, error: resolved.body?.error || 'Entrada Shopee inválida'};
+  }
+  return {status: 302, location: resolved.body.url};
+}
+
 const RATE_WINDOW_MS = 60_000;
 const COLLECT_RATE_MAX = Math.max(1, Number(process.env.COLLECT_RATE_MAX ?? 25));
 const LINK_RATE_MAX = Math.max(5, Number(process.env.LINK_RATE_MAX ?? 40));
@@ -604,6 +634,29 @@ const server = http.createServer(async (req, res) => {
         body: JSON.stringify(body),
       });
     }
+    if (req.method === 'POST' && path === '/api/shopee/sitestripe-link') {
+      if (!checkLinkRateLimit(req)) {
+        return sendResponse(req, res, {
+          status: 429,
+          contentType: 'application/json',
+          cacheControl: 'no-store',
+          extraHeaders: {'Retry-After': '60'},
+          body: JSON.stringify({error: 'Muitas solicitações. Tente novamente em instantes.'}),
+        });
+      }
+      const bodyParams = await readJsonParams(req);
+      const rawInput = String(bodyParams.input ?? url.searchParams.get('input') ?? '').trim().slice(0, 600);
+      const {status, body} = await resolveShopeeSiteStripeLink(rawInput, {
+        affiliateId: serverShopeeAffiliateId,
+        subId: serverShopeeSubId,
+      });
+      return sendResponse(req, res, {
+        status,
+        contentType: 'application/json',
+        cacheControl: 'no-store',
+        body: JSON.stringify(body),
+      });
+    }
     if (req.method === 'POST' && path === '/api/shopee/validate-link') {
       if (!checkLinkRateLimit(req)) {
         return sendResponse(req, res, {
@@ -627,6 +680,19 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
     if (path === '/api/amazon/go') {
       const go = await resolveAmazonGoRedirect(url.searchParams);
+      if (go.status === 302 && go.location) {
+        res.writeHead(302, {'Location': go.location, 'Cache-Control': 'no-store'});
+        return res.end();
+      }
+      return sendResponse(req, res, {
+        status: go.status || 400,
+        contentType: 'application/json',
+        cacheControl: 'no-store',
+        body: JSON.stringify({ok: false, error: go.error || 'Entrada inválida'}),
+      });
+    }
+    if (path === '/api/shopee/go') {
+      const go = await resolveShopeeGoRedirect(url.searchParams);
       if (go.status === 302 && go.location) {
         res.writeHead(302, {'Location': go.location, 'Cache-Control': 'no-store'});
         return res.end();

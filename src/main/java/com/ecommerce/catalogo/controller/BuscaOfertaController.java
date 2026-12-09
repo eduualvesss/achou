@@ -77,7 +77,7 @@ public class BuscaOfertaController {
         return ResponseEntity.ok(orchestrator.submitAmazonSiteStripeOffer(request));
     }
 
-    @GetMapping("/shopee/link-busca")
+    @GetMapping({"/shopee/link-busca", "/shopee/sitestripe-busca"})
     public Map<String, Object> buscarLinkShopee(
             @RequestParam(defaultValue = "") String termo
     ) {

@@ -48,6 +48,7 @@ public class FilterServiceClient {
     private final Clock clock;
     private final String applicationName;
     private final AmazonConnector amazonConnector;
+    private final ShopeeConnector shopeeConnector;
 
     public FilterServiceClient(
             IntegrationProperties properties,
@@ -55,7 +56,7 @@ public class FilterServiceClient {
             Clock clock,
             String applicationName
     ) {
-        this(properties, restClientBuilder, clock, applicationName, (AmazonConnector) null);
+        this(properties, restClientBuilder, clock, applicationName, (AmazonConnector) null, (ShopeeConnector) null);
     }
 
     @Autowired
@@ -64,10 +65,12 @@ public class FilterServiceClient {
             @Qualifier("filterApiRestClientBuilder") RestClient.Builder restClientBuilder,
             Clock clock,
             @Value("${spring.application.name:catalogo-promocoes}") String applicationName,
-            ObjectProvider<AmazonConnector> amazonConnectorProvider
+            ObjectProvider<AmazonConnector> amazonConnectorProvider,
+            ObjectProvider<ShopeeConnector> shopeeConnectorProvider
     ) {
         this(properties, restClientBuilder, clock, applicationName,
-                amazonConnectorProvider != null ? amazonConnectorProvider.getIfAvailable() : null);
+                amazonConnectorProvider != null ? amazonConnectorProvider.getIfAvailable() : null,
+                shopeeConnectorProvider != null ? shopeeConnectorProvider.getIfAvailable() : null);
     }
 
     private FilterServiceClient(
@@ -75,12 +78,14 @@ public class FilterServiceClient {
             RestClient.Builder restClientBuilder,
             Clock clock,
             String applicationName,
-            AmazonConnector amazonConnector
+            AmazonConnector amazonConnector,
+            ShopeeConnector shopeeConnector
     ) {
         this.properties = properties;
         this.clock = clock;
         this.applicationName = applicationName;
         this.amazonConnector = amazonConnector;
+        this.shopeeConnector = shopeeConnector;
         this.restClient = restClientBuilder.build();
     }
 
@@ -240,8 +245,9 @@ public class FilterServiceClient {
                 continue;
             }
             if (offer.retailer() == RetailerId.SHOPEE) {
-                if (ShopeeConnector.isValidShopeeAffiliateUrl(offer.urlAffiliate())) {
-                    safeOffers.add(offer);
+                Optional<UnifiedOffer> enforcedShopee = enforceSingleShopeeOffer(offer);
+                if (enforcedShopee.isPresent()) {
+                    safeOffers.add(enforcedShopee.get());
                 } else {
                     log.warn("[correlationId={}] Oferta Shopee externalId={} excluida do envio a api-filtros: urlAffiliate invalida ou fora dos hosts afiliados Shopee permitidos",
                             correlationId, offer.externalId());
@@ -261,6 +267,52 @@ public class FilterServiceClient {
             }
         }
         return safeOffers;
+    }
+
+    private Optional<UnifiedOffer> enforceSingleShopeeOffer(UnifiedOffer offer) {
+        if (shopeeConnector != null) {
+            return shopeeConnector.enforceAffiliateUrl(offer);
+        }
+        String configuredAffiliateId = resolveConfiguredShopeeAffiliateId();
+        if (ShopeeConnector.isValidShopeeAffiliateUrl(offer.urlAffiliate(), configuredAffiliateId)) {
+            return Optional.of(offer);
+        }
+        if (configuredAffiliateId == null || !ShopeeConnector.isValidShopeeProductUrl(offer.urlOriginal())) {
+            return Optional.empty();
+        }
+        String currentAff = offer.urlAffiliate();
+        boolean hasFakeUtm = currentAff != null
+                && currentAff.toLowerCase(Locale.ROOT).contains("utm_source=shopee_affiliate");
+        boolean canAutoRebuild = !hasFakeUtm && (currentAff == null || currentAff.isBlank()
+                || ShopeeConnector.isValidShopeeProductUrl(currentAff)
+                || ShopeeConnector.isShopeeUniversalAffiliateUrl(currentAff));
+        if (!canAutoRebuild) {
+            return Optional.empty();
+        }
+        String rebuilt = ShopeeConnector.buildUniversalAffiliateUrl(
+                offer.urlOriginal(),
+                configuredAffiliateId,
+                ShopeeConnector.sanitizeSubId(properties.getRetailers().getShopee().getSubId())
+        );
+        if (!ShopeeConnector.isValidShopeeAffiliateUrl(rebuilt, configuredAffiliateId)) {
+            return Optional.empty();
+        }
+        return Optional.of(new UnifiedOffer(
+                offer.internalId(), offer.retailer(), offer.connectorSource(), offer.dataSourceMode(),
+                offer.externalId(), offer.eanGtin(), offer.skuCanonical(), offer.title(),
+                offer.urlOriginal(), rebuilt, offer.imageUrl(), offer.pricing(), offer.coupon(),
+                offer.category(), offer.rating(), offer.seller(), offer.shipping(), offer.stock(),
+                offer.timestamps(), offer.contentHash()
+        ));
+    }
+
+    private String resolveConfiguredShopeeAffiliateId() {
+        String raw = properties.getRetailers().getShopee().getAffiliateId();
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.matches("^\\d{5,20}$") ? trimmed : null;
     }
 
     private Optional<UnifiedOffer> enforceSingleAmazonOffer(UnifiedOffer offer) {

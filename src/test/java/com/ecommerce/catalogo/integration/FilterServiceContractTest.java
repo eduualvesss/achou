@@ -21,6 +21,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -291,6 +292,57 @@ class FilterServiceContractTest {
         emptyServer.verify();
         assertThat(skipped.status()).isEqualTo("SKIPPED_EMPTY_OR_ALREADY_SEEN");
         assertThat(skipped.sentOffersCount()).isZero();
+    }
+
+    @Test
+    void deveAceitarEReconstruirUniversalLinkShopeeQuandoAffiliateIdConfiguradoEExcluirMaliciosos() {
+        properties.getRetailers().getShopee().setAffiliateId("18334641346");
+        properties.getRetailers().getShopee().setSubId("achovitrine");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String okResp = """
+                {
+                  "batchId": "b-shp-sitestripe",
+                  "processedAt": "2026-10-29T23:50:02Z",
+                  "summary": { "received": 3, "approved": 3, "rejected": 0 },
+                  "results": []
+                }
+                """;
+        server.expect(requestTo("http://localhost:8081/api/v1/filter/offers:evaluate-batch"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Correlation-Id", "corr-shp-sitestripe"))
+                .andExpect(jsonPath("$.offers.length()").value(3))
+                .andExpect(jsonPath("$.offers[0].urlAffiliate").value(containsString("https://s.shopee.com.br/an_redir")))
+                .andExpect(jsonPath("$.offers[1].urlAffiliate").value(containsString("affiliate_id=18334641346")))
+                .andExpect(jsonPath("$.offers[2].urlAffiliate").value(containsString("affiliate_id=18334641346")))
+                .andRespond(withSuccess(okResp, MediaType.APPLICATION_JSON));
+
+        String validUniversal = "https://s.shopee.com.br/an_redir?origin_link=https%3A%2F%2Fshopee.com.br%2Fproduct%2F100%2F111&affiliate_id=18334641346&sub_id=achovitrine";
+        UnifiedOffer universalOffer = shopeeOffer("111", validUniversal);
+        UnifiedOffer missingAffiliateOffer = shopeeOffer("222", null);
+        UnifiedOffer otherAffUniversal = shopeeOffer("333",
+                "https://s.shopee.com.br/an_redir?origin_link=https%3A%2F%2Fshopee.com.br%2Fproduct%2F100%2F333&affiliate_id=99999999999");
+
+        // Links maliciosos ou inválidos continuam sendo EXCLUÍDOS mesmo com affiliateId configurado
+        UnifiedOffer ssrfOriginInUniversal = shopeeOffer("BAD-SSRF",
+                "https://s.shopee.com.br/an_redir?origin_link=http%3A%2F%2F169.254.169.254%2Flatest&affiliate_id=18334641346");
+        UnifiedOffer fakeUtm = shopeeOffer("BAD-UTM",
+                "https://shopee.com.br/product/100/444?utm_source=shopee_affiliate");
+        UnifiedOffer evilHost = shopeeOffer("BAD-EVIL",
+                "https://evil.example.com/item");
+        UnifiedOffer insecureHttp = shopeeOffer("BAD-HTTP",
+                "http://s.shopee.com.br/an_redir?origin_link=https%3A%2F%2Fshopee.com.br%2Fproduct%2F100%2F555&affiliate_id=18334641346");
+
+        FilterServiceClient client = new FilterServiceClient(properties, builder, fixedClock, "catalogo-promocoes");
+        FilterDispatchOutcome outcome = client.dispatchBatch(
+                List.of(universalOffer, ssrfOriginInUniversal, missingAffiliateOffer, fakeUtm, evilHost, insecureHttp, otherAffUniversal),
+                "corr-shp-sitestripe");
+
+        server.verify();
+        assertThat(outcome.status()).isEqualTo("SENT");
+        assertThat(outcome.sentOffersCount()).isEqualTo(3);
     }
 
     private UnifiedOffer shopeeOffer(String externalId, String urlAffiliate) {

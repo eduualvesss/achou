@@ -1288,5 +1288,144 @@ class RetailerConnectorsUnitTest {
         assertThat(first).isEqualTo("https://s.shopee.com.br/estavel123");
         assertThat(second).isEqualTo(first);
     }
+
+    @Test
+    void shopeeSiteStripeUniversalLinkDeveGerarAnRedirEstavelBuscarCuponsPromocoesEValidarSeguranca() {
+        properties.getRetailers().getShopee().setEnabled(true);
+        properties.getRetailers().getShopee().setSandboxMode(false);
+        properties.getRetailers().getShopee().setCuratedCatalogEnabled(true);
+        properties.getRetailers().getShopee().setAppId("");
+        properties.getRetailers().getShopee().setAppSecret("");
+        properties.getRetailers().getShopee().setAffiliateId("18334641346");
+        properties.getRetailers().getShopee().setSubId("acho_vitrine");
+
+        ShopeeConnector connector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper);
+
+        assertThat(connector.hasAffiliateId()).isTrue();
+        assertThat(connector.getEffectiveAffiliateId()).isEqualTo("18334641346");
+        assertThat(connector.getEffectiveSubId()).isEqualTo("achovitrine");
+
+        // Canonicalização garante URL determinística para deduplicação sha256(urlAffiliate)
+        String fromSlug = connector.buildAffiliateUrl(
+                "https://shopee.com.br/Creatina-Monohidratada-i.1242044379.18699254225?sp_atk=abc&xptdk=xyz", null);
+        String fromCanonical = connector.buildAffiliateUrl(
+                "https://shopee.com.br/product/1242044379/18699254225", null);
+        assertThat(fromSlug).isEqualTo(fromCanonical);
+        assertThat(fromSlug).startsWith("https://s.shopee.com.br/an_redir?origin_link=");
+        assertThat(fromSlug).contains("affiliate_id=18334641346");
+        assertThat(fromSlug).contains("sub_id=achovitrine");
+        assertThat(ShopeeConnector.isValidShopeeAffiliateUrl(fromSlug, "18334641346")).isTrue();
+        assertThat(ShopeeConnector.isValidShopeeAffiliateUrl(fromSlug, "99999999999")).isFalse();
+
+        // Atalhos SiteStripe: busca, relâmpago, cupons e loja oficial
+        assertThat(connector.buildSiteStripeSearchUrl("air fryer")).contains("air%2Bfryer").contains("affiliate_id=18334641346");
+        assertThat(connector.buildSiteStripeFlashSaleUrl()).contains("flash_sale").contains("affiliate_id=18334641346");
+        assertThat(connector.buildSiteStripeCouponsUrl()).contains("cupons-diarios").contains("affiliate_id=18334641346");
+        assertThat(connector.buildSiteStripeOfficialStoreUrl()).contains("shopee-oficial").contains("affiliate_id=18334641346");
+
+        // Bloqueia an_redir com origin_link SSRF/HTTP/externo
+        assertThat(ShopeeConnector.isValidShopeeAffiliateUrl(
+                "https://s.shopee.com.br/an_redir?origin_link=http%3A%2F%2F169.254.169.254%2Flatest&affiliate_id=18334641346")).isFalse();
+        assertThat(ShopeeConnector.isValidShopeeAffiliateUrl(
+                "https://s.shopee.com.br/an_redir?origin_link=https%3A%2F%2Fevil.example.com%2Fp&affiliate_id=18334641346")).isFalse();
+        assertThat(ShopeeConnector.isValidShopeeAffiliateUrl(
+                "https://s.shopee.com.br/an_redir?origin_link=https%3A%2F%2Fshopee.com.br%2Fproduct%2F1%2F2")).isFalse();
+
+        // Cadastro manual sem affiliateUrl gera an_redir automaticamente quando affiliateId está configurado
+        Instant future = fixedClock.instant().plusSeconds(7200);
+        UnifiedOffer manualAuto = connector.buildCuratedOffer(new ShopeeAffiliateOfferRequest(
+                "https://shopee.com.br/Creatina-i.1242044379.18699254225?sp_atk=noise",
+                null,
+                null,
+                "Creatina Dark Lab 300g",
+                new BigDecimal("39.90"),
+                new BigDecimal("74.90"),
+                "https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3",
+                "esporte-e-lazer",
+                true,
+                null,
+                null,
+                null,
+                null,
+                "1242044379",
+                "Dark Lab Oficial",
+                true,
+                new BigDecimal("4.9"),
+                1000,
+                null,
+                fixedClock.instant(),
+                future,
+                "DARK10",
+                "10% OFF",
+                new BigDecimal("10"),
+                "PERCENTAGE",
+                future,
+                false
+        ));
+        assertThat(manualAuto.externalId()).isEqualTo("18699254225");
+        assertThat(manualAuto.urlAffiliate()).isEqualTo(fromCanonical);
+
+        // Busca curada entende "oficial" e "promocao"
+        Clock activeClock = Clock.fixed(Instant.parse("2026-12-09T12:00:00Z"), ZoneOffset.UTC);
+        ShopeeConnector activeConnector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, activeClock, RestClient.builder(), objectMapper);
+        List<UnifiedOffer> officialOnly = activeConnector.search(
+                new SearchCriteria("oficial", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 10));
+        assertThat(officialOnly).isNotEmpty();
+        assertThat(officialOnly).allSatisfy(o -> assertThat(o.seller().isOfficialStore()).isTrue());
+    }
+
+    @Test
+    void shopeeOpenApiDeveUsarListTypeESortTypeNaBuscaPorPromocoesENormais() {
+        properties.getRetailers().getShopee().setEnabled(true);
+        properties.getRetailers().getShopee().setSandboxMode(false);
+        properties.getRetailers().getShopee().setAppId("150099");
+        properties.getRetailers().getShopee().setAppSecret("segredo-teste-shopee");
+        properties.getRetailers().getShopee().setAffiliateId("18334641346");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String searchResp = """
+                {
+                  "data": {
+                    "productOfferV2": {
+                      "nodes": [
+                        {
+                          "itemId": "33445566",
+                          "productName": "Air Fryer Philips Walita",
+                          "priceMin": "299.90",
+                          "priceDiscountRate": "25",
+                          "imageUrl": "https://down-br.img.susercontent.com/file/airfryer.jpg",
+                          "productLink": "https://shopee.com.br/product/55/33445566",
+                          "offerLink": "https://s.shopee.com.br/openApiOk",
+                          "shopId": "55",
+                          "shopName": "Philips Oficial",
+                          "shopType": [1],
+                          "ratingStar": "4.9",
+                          "soldCount": 420
+                        }
+                      ]
+                    }
+                  }
+                }
+                """;
+        server.expect(requestTo("https://open-api.affiliate.shopee.com.br/graphql"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("\"listType\":2")))
+                .andExpect(content().string(containsString("\"sortType\":2")))
+                .andRespond(withSuccess(searchResp, MediaType.APPLICATION_JSON));
+
+        ShopeeConnector connector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, builder, objectMapper);
+        List<UnifiedOffer> offers = connector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 10));
+
+        server.verify();
+        assertThat(offers).hasSize(1);
+        assertThat(offers.get(0).rating().soldCount()).isEqualTo(420);
+        assertThat(offers.get(0).seller().isOfficialStore()).isTrue();
+    }
 }
 

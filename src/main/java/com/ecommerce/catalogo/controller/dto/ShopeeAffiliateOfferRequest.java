@@ -15,7 +15,6 @@ public record ShopeeAffiliateOfferRequest(
         @Size(max = 500, message = "productUrl deve ter no máximo 500 caracteres")
         String productUrl,
 
-        @NotBlank(message = "affiliateUrl é obrigatório (link gerado no portal de afiliados Shopee)")
         @Size(max = 500, message = "affiliateUrl deve ter no máximo 500 caracteres")
         String affiliateUrl,
 
