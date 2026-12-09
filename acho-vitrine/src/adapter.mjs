@@ -222,6 +222,7 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = 
   const sandbox = plain(pick(raw, ['dataSourceMode', 'modoOrigem']) ?? '').toUpperCase() === 'SANDBOX' || raw.sandbox === true;
   const connectorSource = text(pick(raw, ['connectorSource', 'fonteConector']))?.toUpperCase();
   const isSiteStripe = connectorSource === 'AMAZON_SITESTRIPE';
+  const isShopeeCurated = connectorSource === 'SHOPEE_CURATED';
   const price = parseMoney(pick(raw, ['price', 'pricing.currentPrice', 'currentPrice', 'precoAtual', 'preco_atual', 'precoPromocional', 'preco', 'valor', 'salePrice']));
   const originalRaw = pick(raw, ['originalPrice', 'pricing.originalPrice', 'precoOriginal', 'preco_original', 'precoAntigo', 'precoDe', 'valorOriginal', 'oldPrice', 'listPrice']);
   let title = text(pick(raw, ['title', 'titulo', 'nome', 'name', 'produto', 'product']));
@@ -290,7 +291,7 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = 
     store,
     category: cat.label,
     categorySlug: cat.slug,
-    type: text(pick(raw, ['type', 'tipo', 'tipoOferta', 'tipo_oferta', 'offerType'])) || ((couponCode || x.couponValue > 0) ? 'Cupom' : isSiteStripe ? 'SiteStripe Amazon' : international ? 'Internacional' : 'Desconto direto'),
+    type: text(pick(raw, ['type', 'tipo', 'tipoOferta', 'tipo_oferta', 'offerType'])) || ((couponCode || x.couponValue > 0) ? 'Cupom' : isSiteStripe ? 'SiteStripe Amazon' : isShopeeCurated ? 'Curadoria Shopee' : international ? 'Internacional' : 'Desconto direto'),
     originalPrice,
     price,
     risk: has(explicitRisk) ? normalizeRisk(explicitRisk) : derived.risk,

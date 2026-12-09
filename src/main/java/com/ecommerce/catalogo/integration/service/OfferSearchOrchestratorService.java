@@ -1,11 +1,13 @@
 package com.ecommerce.catalogo.integration.service;
 
 import com.ecommerce.catalogo.controller.dto.AmazonSiteStripeOfferRequest;
+import com.ecommerce.catalogo.controller.dto.ShopeeAffiliateOfferRequest;
 import com.ecommerce.catalogo.exception.RecursoNaoEncontradoException;
 import com.ecommerce.catalogo.exception.RegraDeNegocioException;
 import com.ecommerce.catalogo.integration.connector.ConnectorRegistry;
 import com.ecommerce.catalogo.integration.connector.RetailerConnector;
 import com.ecommerce.catalogo.integration.connector.impl.AmazonConnector;
+import com.ecommerce.catalogo.integration.connector.impl.ShopeeConnector;
 import com.ecommerce.catalogo.integration.exception.ConnectorConfigurationException;
 import com.ecommerce.catalogo.integration.filter.FilterDispatchOutcome;
 import com.ecommerce.catalogo.integration.filter.FilterServiceClient;
@@ -165,6 +167,46 @@ public class OfferSearchOrchestratorService {
             return amz;
         }
         throw new RegraDeNegocioException("Conector Amazon não disponível");
+    }
+
+    public Map<String, Object> buildShopeeSearchLinks(String termo) {
+        ShopeeConnector shopee = requireShopeeConnector();
+        String safeTermo = termo == null ? "" : termo.trim();
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("retailer", RetailerId.SHOPEE.name());
+        resp.put("termo", safeTermo);
+        resp.put("searchUrl", shopee.buildPublicSearchUrl(safeTermo));
+        resp.put("affiliatePortalUrl", ShopeeConnector.AFFILIATE_CUSTOM_LINK_PORTAL_URL);
+        resp.put("affiliateAttributionIncluded", false);
+        resp.put("allowedAffiliateDomains", List.of("s.shopee.com.br", "shope.ee", "shp.ee"));
+        resp.put("recommendedSubId", shopee.getEffectiveSubId());
+        resp.put("openApiConfigured", shopee.hasOpenApiCredentials());
+        return resp;
+    }
+
+    public Map<String, Object> submitShopeeManualOffer(ShopeeAffiliateOfferRequest req) {
+        ShopeeConnector shopee = requireShopeeConnector();
+        String correlationId = UUID.randomUUID().toString();
+        UnifiedOffer offer = shopee.buildCuratedOffer(req);
+        boolean dispatch = req.sendToFilter() == null || req.sendToFilter();
+        FilterDispatchOutcome outcome = dispatch
+                ? filterServiceClient.dispatchBatch(List.of(offer), correlationId)
+                : new FilterDispatchOutcome("SKIPPED_BY_REQUEST", null, 0, null, null, null, null);
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("correlationId", correlationId);
+        resp.put("retailer", RetailerId.SHOPEE.name());
+        resp.put("offer", offer);
+        resp.put("filterDispatch", outcome);
+        return resp;
+    }
+
+    private ShopeeConnector requireShopeeConnector() {
+        RetailerConnector connector = connectorRegistry.getRequired(RetailerId.SHOPEE);
+        if (connector instanceof ShopeeConnector shp) {
+            return shp;
+        }
+        throw new RegraDeNegocioException("Conector Shopee não disponível");
     }
 
     private ConnectorTaskResult executeSingleConnector(RetailerConnector connector, SearchCriteria criteria) {

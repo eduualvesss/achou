@@ -244,6 +244,81 @@ class FilterServiceContractTest {
         assertThat(outcome.rejectedCount()).isEqualTo(1);
     }
 
+    @Test
+    void deveExcluirOfertasShopeeComLinkInvalidoOuForaDeHostPermitidoLogandoCorrelationId() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String okResp = """
+                {
+                  "batchId": "b-shp-guard",
+                  "processedAt": "2026-10-29T23:50:02Z",
+                  "summary": { "received": 2, "approved": 2, "rejected": 0 },
+                  "results": []
+                }
+                """;
+        server.expect(requestTo("http://localhost:8081/api/v1/filter/offers:evaluate-batch"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Correlation-Id", "corr-shp-guard"))
+                .andExpect(jsonPath("$.offers.length()").value(2))
+                .andExpect(jsonPath("$.offers[0].externalId").value("18699254225"))
+                .andExpect(jsonPath("$.offers[0].urlAffiliate").value("https://s.shopee.com.br/3VmSFnOUcg"))
+                .andExpect(jsonPath("$.offers[1].externalId").value("19899586753"))
+                .andExpect(jsonPath("$.offers[1].urlAffiliate").value("https://shope.ee/shortOk1"))
+                .andRespond(withSuccess(okResp, MediaType.APPLICATION_JSON));
+
+        UnifiedOffer validShortBr = shopeeOffer("18699254225", "https://s.shopee.com.br/3VmSFnOUcg");
+        UnifiedOffer validShopeEe = shopeeOffer("19899586753", "https://shope.ee/shortOk1");
+        UnifiedOffer insecureHttp = shopeeOffer("BAD-1", "http://s.shopee.com.br/3VmSFnOUcg");
+        UnifiedOffer plainProductUrl = shopeeOffer("BAD-2", "https://shopee.com.br/product/1242044379/18699254225");
+        UnifiedOffer fakeUtmUrl = shopeeOffer("BAD-3", "https://shopee.com.br/product/1/2?utm_source=shopee_affiliate&sub_id=x");
+        UnifiedOffer evilHost = shopeeOffer("BAD-4", "https://evil.example.com/abc");
+        UnifiedOffer metadataSsrf = shopeeOffer("BAD-5", "https://169.254.169.254/latest");
+
+        FilterServiceClient client = new FilterServiceClient(properties, builder, fixedClock, "catalogo-promocoes");
+        FilterDispatchOutcome outcome = client.dispatchBatch(
+                List.of(validShortBr, insecureHttp, plainProductUrl, fakeUtmUrl, evilHost, metadataSsrf, validShopeEe),
+                "corr-shp-guard");
+
+        server.verify();
+        assertThat(outcome.status()).isEqualTo("SENT");
+        assertThat(outcome.sentOffersCount()).isEqualTo(2);
+
+        RestClient.Builder emptyBuilder = RestClient.builder();
+        MockRestServiceServer emptyServer = MockRestServiceServer.bindTo(emptyBuilder).build();
+        FilterServiceClient emptyClient = new FilterServiceClient(properties, emptyBuilder, fixedClock, "catalogo-promocoes");
+        FilterDispatchOutcome skipped = emptyClient.dispatchBatch(List.of(plainProductUrl, evilHost), "corr-shp-skip");
+        emptyServer.verify();
+        assertThat(skipped.status()).isEqualTo("SKIPPED_EMPTY_OR_ALREADY_SEEN");
+        assertThat(skipped.sentOffersCount()).isZero();
+    }
+
+    private UnifiedOffer shopeeOffer(String externalId, String urlAffiliate) {
+        Instant now = fixedClock.instant();
+        return new UnifiedOffer(
+                "shp-" + externalId,
+                RetailerId.SHOPEE,
+                "SHOPEE_CURATED",
+                DataSourceMode.REAL,
+                externalId,
+                null,
+                "SKU-" + externalId,
+                "Produto Shopee " + externalId,
+                "https://shopee.com.br/product/100/" + externalId,
+                urlAffiliate,
+                "https://down-br.img.susercontent.com/file/test",
+                sampleOffer().pricing(),
+                null,
+                new UnifiedOffer.Category(null, "esporte-e-lazer"),
+                sampleOffer().rating(),
+                sampleOffer().seller(),
+                null,
+                new UnifiedOffer.Stock(true, null),
+                new UnifiedOffer.Timestamps(now, now.plusSeconds(86400)),
+                "sha256:shp" + externalId
+        );
+    }
+
     private UnifiedOffer amazonOffer(String externalId, String urlOriginal, String urlAffiliate) {
         Instant now = fixedClock.instant();
         return new UnifiedOffer(
@@ -272,6 +347,9 @@ class FilterServiceContractTest {
 
     private UnifiedOffer offerForStore(RetailerId retailer, String externalId) {
         Instant now = fixedClock.instant();
+        String affiliateUrl = retailer == RetailerId.SHOPEE
+                ? "https://s.shopee.com.br/chunk" + externalId
+                : "https://loja.example.com/aff/" + externalId;
         return new UnifiedOffer(
                 "id-" + externalId,
                 retailer,
@@ -282,7 +360,7 @@ class FilterServiceContractTest {
                 "SKU-" + externalId,
                 "Produto " + externalId,
                 "https://loja.example.com/p/" + externalId,
-                "https://loja.example.com/aff/" + externalId,
+                affiliateUrl,
                 "https://cdn.example.com/img.jpg",
                 sampleOffer().pricing(),
                 null,

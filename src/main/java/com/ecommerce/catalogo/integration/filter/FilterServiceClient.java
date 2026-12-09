@@ -3,6 +3,7 @@ package com.ecommerce.catalogo.integration.filter;
 import com.ecommerce.catalogo.integration.config.IntegrationProperties;
 import com.ecommerce.catalogo.integration.connector.AbstractRetailerConnector;
 import com.ecommerce.catalogo.integration.connector.impl.AmazonConnector;
+import com.ecommerce.catalogo.integration.connector.impl.ShopeeConnector;
 import com.ecommerce.catalogo.integration.model.RetailerId;
 import com.ecommerce.catalogo.integration.model.UnifiedOffer;
 import org.slf4j.Logger;
@@ -97,7 +98,7 @@ public class FilterServiceClient {
         }
 
         String corrId = (correlationId == null || correlationId.isBlank()) ? UUID.randomUUID().toString() : correlationId;
-        List<UnifiedOffer> eligibleOffers = enforceAmazonSiteStripeGuard(offers, corrId);
+        List<UnifiedOffer> eligibleOffers = enforceRetailerAffiliateGuards(offers, corrId);
         if (eligibleOffers.isEmpty()) {
             return new FilterDispatchOutcome(
                     "SKIPPED_EMPTY_OR_ALREADY_SEEN",
@@ -105,7 +106,7 @@ public class FilterServiceClient {
                     0,
                     0,
                     0,
-                    "Nenhuma oferta elegivel apos validacao Amazon SiteStripe",
+                    "Nenhuma oferta elegivel apos validacao de links de afiliado",
                     null
             );
         }
@@ -232,10 +233,19 @@ public class FilterServiceClient {
         );
     }
 
-    private List<UnifiedOffer> enforceAmazonSiteStripeGuard(List<UnifiedOffer> offers, String correlationId) {
+    private List<UnifiedOffer> enforceRetailerAffiliateGuards(List<UnifiedOffer> offers, String correlationId) {
         List<UnifiedOffer> safeOffers = new ArrayList<>(offers.size());
         for (UnifiedOffer offer : offers) {
             if (offer == null) {
+                continue;
+            }
+            if (offer.retailer() == RetailerId.SHOPEE) {
+                if (ShopeeConnector.isValidShopeeAffiliateUrl(offer.urlAffiliate())) {
+                    safeOffers.add(offer);
+                } else {
+                    log.warn("[correlationId={}] Oferta Shopee externalId={} excluida do envio a api-filtros: urlAffiliate invalida ou fora dos hosts afiliados Shopee permitidos",
+                            correlationId, offer.externalId());
+                }
                 continue;
             }
             if (offer.retailer() != RetailerId.AMAZON) {

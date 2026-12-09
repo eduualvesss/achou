@@ -378,6 +378,83 @@ class OfferQualityFilterEngineTest {
         assertThat(rejected.rejectionReasons()).anyMatch(r -> r.startsWith("FAKE_DISCOUNT_DETECTED"));
     }
 
+    @Test
+    void deveAprovarShopeeCuradaSemDadosInventadosERejeitarExpiradaOuSemEstoqueOuSemPrecoOriginal() {
+        UnifiedOfferDto curatedValid = new UnifiedOfferDto(
+                "shp-curated-1",
+                RetailerId.SHOPEE,
+                "SHOPEE_CURATED",
+                DataSourceMode.REAL,
+                "18699254225",
+                null,
+                "CREATINA-DARK-LAB-300G",
+                "Creatina Monohidratada Pura 300g Dark Lab - 100% Pura",
+                "https://shopee.com.br/product/1242044379/18699254225",
+                "https://s.shopee.com.br/3VmSFnOUcg",
+                "https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3",
+                new UnifiedOfferDto.Pricing(
+                        "BRL",
+                        new BigDecimal("39.90"),
+                        new BigDecimal("74.90"),
+                        new BigDecimal("35.00"),
+                        new BigDecimal("46.73"),
+                        null,
+                        null,
+                        false,
+                        BigDecimal.ZERO
+                ),
+                null,
+                new UnifiedOfferDto.Category(null, "esporte-e-lazer"),
+                new UnifiedOfferDto.Rating(new BigDecimal("4.9"), 73582, null),
+                new UnifiedOfferDto.Seller("1242044379", "Dark Lab Oficial", true, "OFFICIAL_MALL"),
+                null,
+                new UnifiedOfferDto.Stock(true, null),
+                new UnifiedOfferDto.Timestamps(now, now.plusSeconds(86400)),
+                "sha256:creatina1"
+        );
+        OfferQualityFilterEngine.EvaluationOutcome ok = engine.evaluate(
+                curatedValid, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now);
+        assertThat(ok.approved()).isTrue();
+        assertThat(ok.effectiveCostBrl()).isEqualByComparingTo("39.90");
+        assertThat(ok.rejectionReasons()).isEmpty();
+
+        // Expirada -> OFFER_ALREADY_EXPIRED
+        UnifiedOfferDto expired = new UnifiedOfferDto(
+                curatedValid.internalId(), curatedValid.retailer(), curatedValid.connectorSource(), curatedValid.dataSourceMode(),
+                curatedValid.externalId(), curatedValid.eanGtin(), curatedValid.skuCanonical(), curatedValid.title(),
+                curatedValid.urlOriginal(), curatedValid.urlAffiliate(), curatedValid.imageUrl(), curatedValid.pricing(),
+                curatedValid.coupon(), curatedValid.category(), curatedValid.rating(), curatedValid.seller(),
+                curatedValid.shipping(), curatedValid.stock(),
+                new UnifiedOfferDto.Timestamps(now.minusSeconds(90000), now.minusSeconds(60)),
+                curatedValid.contentHash()
+        );
+        assertThat(engine.evaluate(expired, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now)
+                .rejectionReasons()).contains("OFFER_ALREADY_EXPIRED");
+
+        // Sem estoque verificado -> OUT_OF_STOCK
+        UnifiedOfferDto noStock = new UnifiedOfferDto(
+                curatedValid.internalId(), curatedValid.retailer(), curatedValid.connectorSource(), curatedValid.dataSourceMode(),
+                curatedValid.externalId(), curatedValid.eanGtin(), curatedValid.skuCanonical(), curatedValid.title(),
+                curatedValid.urlOriginal(), curatedValid.urlAffiliate(), curatedValid.imageUrl(), curatedValid.pricing(),
+                curatedValid.coupon(), curatedValid.category(), curatedValid.rating(), curatedValid.seller(),
+                curatedValid.shipping(), null, curatedValid.timestamps(), curatedValid.contentHash()
+        );
+        assertThat(engine.evaluate(noStock, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now)
+                .rejectionReasons()).contains("OUT_OF_STOCK");
+
+        // Sem originalPrice verificado -> INSUFFICIENT_DISCOUNT_OR_REFERENCE_PRICE
+        UnifiedOfferDto noOriginal = new UnifiedOfferDto(
+                curatedValid.internalId(), curatedValid.retailer(), curatedValid.connectorSource(), curatedValid.dataSourceMode(),
+                curatedValid.externalId(), curatedValid.eanGtin(), curatedValid.skuCanonical(), curatedValid.title(),
+                curatedValid.urlOriginal(), curatedValid.urlAffiliate(), curatedValid.imageUrl(),
+                new UnifiedOfferDto.Pricing("BRL", new BigDecimal("39.90"), null, null, null, null, null, false, BigDecimal.ZERO),
+                curatedValid.coupon(), curatedValid.category(), curatedValid.rating(), curatedValid.seller(),
+                curatedValid.shipping(), curatedValid.stock(), curatedValid.timestamps(), curatedValid.contentHash()
+        );
+        assertThat(engine.evaluate(noOriginal, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now)
+                .rejectionReasons()).contains("INSUFFICIENT_DISCOUNT_OR_REFERENCE_PRICE");
+    }
+
     private UnifiedOfferDto buildOffer(
             RetailerId retailer,
             DataSourceMode mode,

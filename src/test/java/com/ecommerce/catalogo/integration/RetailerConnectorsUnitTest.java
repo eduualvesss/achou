@@ -1,6 +1,7 @@
 package com.ecommerce.catalogo.integration;
 
 import com.ecommerce.catalogo.controller.dto.AmazonSiteStripeOfferRequest;
+import com.ecommerce.catalogo.controller.dto.ShopeeAffiliateOfferRequest;
 import com.ecommerce.catalogo.exception.RegraDeNegocioException;
 import com.ecommerce.catalogo.integration.config.IntegrationProperties;
 import com.ecommerce.catalogo.integration.connector.RetailerConnector;
@@ -61,6 +62,7 @@ class RetailerConnectorsUnitTest {
     void deveBloquearBuscaSemCredenciaisQuandoSandboxDesativadoNuncaGerandoDadosFalsos() {
         properties.getRetailers().getShopee().setEnabled(true);
         properties.getRetailers().getShopee().setSandboxMode(false);
+        properties.getRetailers().getShopee().setCuratedCatalogEnabled(false);
         properties.getRetailers().getShopee().setAppId("");
         properties.getRetailers().getShopee().setAppSecret("");
 
@@ -1141,6 +1143,150 @@ class RetailerConnectorsUnitTest {
         assertThat(liveItem.coupon().code()).isEqualTo("AIR20");
         assertThat(liveItem.shipping().freeShipping()).isTrue();
         assertThat(connector.parsePublicSearchResults("<html>validateCaptcha</html>", fixedClock.instant())).isEmpty();
+    }
+
+    @Test
+    void shopeeCuradoSemOpenApiDeveCarregarOfertasReaisRespeitandoExpiracaoENaoInventandoCampos() {
+        IntegrationProperties.Shopee cfg = properties.getRetailers().getShopee();
+        cfg.setEnabled(true);
+        cfg.setSandboxMode(false);
+        cfg.setCuratedCatalogEnabled(true);
+        cfg.setAppId("");
+        cfg.setAppSecret("");
+
+        Clock activeClock = Clock.fixed(Instant.parse("2026-12-09T12:00:00Z"), ZoneOffset.UTC);
+        ShopeeConnector connector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, activeClock, RestClient.builder(), objectMapper);
+
+        assertThat(connector.hasRealCredentials()).isTrue();
+        assertThat(connector.hasOpenApiCredentials()).isFalse();
+        assertThat(connector.checkHealth().operationalStatus()).isEqualTo("UP_REAL");
+
+        List<UnifiedOffer> offers = connector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 10));
+        assertThat(offers).hasSize(5);
+        assertThat(offers).allSatisfy(offer -> {
+            assertThat(offer.retailer()).isEqualTo(RetailerId.SHOPEE);
+            assertThat(offer.connectorSource()).isEqualTo("SHOPEE_CURATED");
+            assertThat(offer.dataSourceMode()).isEqualTo(DataSourceMode.REAL);
+            assertThat(offer.urlAffiliate()).startsWith("https://s.shopee.com.br/");
+            assertThat(offer.shipping()).isNull();
+            assertThat(offer.stock()).isNotNull();
+            assertThat(offer.stock().inStock()).isTrue();
+            assertThat(offer.stock().availableQuantity()).isNull();
+            assertThat(offer.timestamps().collectedAt()).isNotNull();
+            assertThat(offer.timestamps().expiresAt()).isAfter(activeClock.instant());
+        });
+
+        List<UnifiedOffer> creatinaOnly = connector.search(
+                new SearchCriteria("Creatina", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 10));
+        assertThat(creatinaOnly).hasSize(1);
+        assertThat(creatinaOnly.get(0).externalId()).isEqualTo("18699254225");
+        assertThat(creatinaOnly.get(0).seller().isOfficialStore()).isTrue();
+        assertThat(connector.getOffer("18699254225")).isPresent();
+
+        // Após a validade de 24h, nenhuma oferta vencida pode continuar publicada
+        Clock expiredClock = Clock.fixed(Instant.parse("2026-12-11T00:00:00Z"), ZoneOffset.UTC);
+        ShopeeConnector expiredConnector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, expiredClock, RestClient.builder(), objectMapper);
+        assertThat(expiredConnector.search(
+                new SearchCriteria("", null, null, null, Set.of(RetailerId.SHOPEE), true, 1, 10))).isEmpty();
+        assertThat(expiredConnector.getOffer("18699254225")).isEmpty();
+    }
+
+    @Test
+    void shopeeConnectorNaoDeveInventarFreteEstoqueExpiracaoNemFallbackUtmESuportarShopTypeArray() throws Exception {
+        properties.getRetailers().getShopee().setEnabled(true);
+        properties.getRetailers().getShopee().setSandboxMode(false);
+        properties.getRetailers().getShopee().setAppId("");
+        properties.getRetailers().getShopee().setAppSecret("");
+
+        ShopeeConnector noApiConnector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper);
+
+        // Nunca simula link afiliado acrescentando ?utm_source=... à URL comum
+        assertThatThrownBy(() -> noApiConnector.buildAffiliateUrl(
+                "https://shopee.com.br/product/1242044379/18699254225", "achovitrine"))
+                .isInstanceOf(RegraDeNegocioException.class);
+        assertThat(noApiConnector.buildAffiliateUrl("https://s.shopee.com.br/3VmSFnOUcg", "achovitrine"))
+                .isEqualTo("https://s.shopee.com.br/3VmSFnOUcg");
+
+        // Normalização Open API sem frete/estoque/expiração não fabrica campos e entende shopType [1]
+        var rawNode = objectMapper.readTree("""
+                {
+                  "itemId": "778899",
+                  "productName": "Produto Teste Oficial",
+                  "priceMin": "120.00",
+                  "productLink": "https://shopee.com.br/product/10/778899",
+                  "offerLink": "https://s.shopee.com.br/testeOk",
+                  "shopId": "10",
+                  "shopName": "Marca Store",
+                  "shopType": [1],
+                  "ratingStar": "4.9"
+                }
+                """);
+        UnifiedOffer normalized = noApiConnector.normalize(rawNode, DataSourceMode.REAL);
+        assertThat(normalized.seller().isOfficialStore()).isTrue();
+        assertThat(normalized.shipping()).isNull();
+        assertThat(normalized.stock()).isNull();
+        assertThat(normalized.timestamps().expiresAt()).isNull();
+        assertThat(normalized.pricing().originalPrice()).isNull();
+        assertThat(normalized.pricing().discountPercentage()).isNull();
+
+        // Rejeições em buildCuratedOffer: link HTTP, URL comum como affiliateUrl, SSRF, expirada e imagem fora do CDN
+        Instant future = fixedClock.instant().plusSeconds(3600);
+        assertThatThrownBy(() -> noApiConnector.buildCuratedOffer(new ShopeeAffiliateOfferRequest(
+                "https://shopee.com.br/product/1/2", "http://s.shopee.com.br/3VmSFnOUcg", "2", "Item",
+                new BigDecimal("50.00"), null, null, null, true, null, null, null, null,
+                null, null, null, null, null, null, fixedClock.instant(), future, null, null, null, null, null, false)))
+                .isInstanceOf(RegraDeNegocioException.class);
+        assertThatThrownBy(() -> noApiConnector.buildCuratedOffer(new ShopeeAffiliateOfferRequest(
+                "https://shopee.com.br/product/1/2", "https://shopee.com.br/product/1/2", "2", "Item",
+                new BigDecimal("50.00"), null, null, null, true, null, null, null, null,
+                null, null, null, null, null, null, fixedClock.instant(), future, null, null, null, null, null, false)))
+                .isInstanceOf(RegraDeNegocioException.class);
+        assertThatThrownBy(() -> noApiConnector.buildCuratedOffer(new ShopeeAffiliateOfferRequest(
+                "https://shopee.com.br/product/1/2", "https://127.0.0.1/abc", "2", "Item",
+                new BigDecimal("50.00"), null, null, null, true, null, null, null, null,
+                null, null, null, null, null, null, fixedClock.instant(), future, null, null, null, null, null, false)))
+                .isInstanceOf(RegraDeNegocioException.class);
+        assertThatThrownBy(() -> noApiConnector.buildCuratedOffer(new ShopeeAffiliateOfferRequest(
+                "https://shopee.com.br/product/1/2", "https://s.shopee.com.br/3VmSFnOUcg", "2", "Item",
+                new BigDecimal("50.00"), null, null, null, true, null, null, null, null,
+                null, null, null, null, null, null, fixedClock.instant(), fixedClock.instant().minusSeconds(60),
+                null, null, null, null, null, false)))
+                .isInstanceOf(RegraDeNegocioException.class);
+        assertThatThrownBy(() -> noApiConnector.buildCuratedOffer(new ShopeeAffiliateOfferRequest(
+                "https://shopee.com.br/product/1/2", "https://s.shopee.com.br/3VmSFnOUcg", "2", "Item",
+                new BigDecimal("50.00"), null, "https://evil.example.com/img.jpg", null, true, null, null, null, null,
+                null, null, null, null, null, null, fixedClock.instant(), future, null, null, null, null, null, false)))
+                .isInstanceOf(RegraDeNegocioException.class);
+    }
+
+    @Test
+    void shopeeOpenApiDeveManterShortLinkEstavelEmCacheParaDeduplicacao() {
+        properties.getRetailers().getShopee().setEnabled(true);
+        properties.getRetailers().getShopee().setSandboxMode(false);
+        properties.getRetailers().getShopee().setAppId("150099");
+        properties.getRetailers().getShopee().setAppSecret("segredo-teste-shopee");
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        server.expect(requestTo("https://open-api.affiliate.shopee.com.br/graphql"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("generateShortLink")))
+                .andRespond(withSuccess("{\"data\":{\"generateShortLink\":{\"shortLink\":\"https://s.shopee.com.br/estavel123\"}}}",
+                        MediaType.APPLICATION_JSON));
+
+        ShopeeConnector connector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, builder, objectMapper);
+
+        String first = connector.buildAffiliateUrl("https://shopee.com.br/product/10/20", "achovitrine");
+        String second = connector.buildAffiliateUrl("https://shopee.com.br/product/10/20", "achovitrine");
+        server.verify();
+        assertThat(first).isEqualTo("https://s.shopee.com.br/estavel123");
+        assertThat(second).isEqualTo(first);
     }
 }
 

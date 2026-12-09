@@ -11,6 +11,10 @@ import {
   amazonSiteStripeShortcuts,
 } from './src/amazon.mjs';
 import {
+  ALLOWED_SHOPEE_AFFILIATE_HOSTS,
+  validateShopeeLink,
+} from './src/shopee.mjs';
+import {
   buildAmazonSupportShareData,
   classifyAmazonInput,
   extractAmazonAsin,
@@ -45,6 +49,11 @@ const publicAmazonConfig = {
   enabled: true,
   shareEnabled: true,
   shortcuts: amazonSiteStripeShortcuts(serverAmazonTag).map(({id, label, path}) => ({id, label, path})),
+};
+const publicShopeeConfig = {
+  enabled: true,
+  mode: 'curated',
+  affiliateDomains: [...ALLOWED_SHOPEE_AFFILIATE_HOSTS],
 };
 
 const RETRY_STATUSES = new Set([502, 503, 504]);
@@ -595,6 +604,26 @@ const server = http.createServer(async (req, res) => {
         body: JSON.stringify(body),
       });
     }
+    if (req.method === 'POST' && path === '/api/shopee/validate-link') {
+      if (!checkLinkRateLimit(req)) {
+        return sendResponse(req, res, {
+          status: 429,
+          contentType: 'application/json',
+          cacheControl: 'no-store',
+          extraHeaders: {'Retry-After': '60'},
+          body: JSON.stringify({error: 'Muitas solicitações. Tente novamente em instantes.'}),
+        });
+      }
+      const bodyParams = await readJsonParams(req);
+      const rawInput = String(bodyParams.input ?? url.searchParams.get('input') ?? '').trim().slice(0, 600);
+      const {status, body} = await validateShopeeLink(rawInput);
+      return sendResponse(req, res, {
+        status,
+        contentType: 'application/json',
+        cacheControl: 'no-store',
+        body: JSON.stringify(body),
+      });
+    }
     if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
     if (path === '/api/amazon/go') {
       const go = await resolveAmazonGoRedirect(url.searchParams);
@@ -621,6 +650,7 @@ const server = http.createServer(async (req, res) => {
           searchConnected: Boolean(searchCollectUrl),
           freshnessHours,
           amazon: publicAmazonConfig,
+          shopee: publicShopeeConfig,
           refreshPolicy: {
             onLoad: true,
             intervalMinutes: Math.round(autoCollectIntervalMs / 60000),

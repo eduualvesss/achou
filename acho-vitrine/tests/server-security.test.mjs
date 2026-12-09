@@ -52,6 +52,25 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
       updatedAt: new Date(Date.now() - 1800000).toISOString(),
       expiresAt: new Date(Date.now() + 24 * 3600000).toISOString(),
     },
+    {
+      id: 'off-shp-expired',
+      retailer: 'SHOPEE',
+      externalId: '18699254225',
+      connectorSource: 'SHOPEE_CURATED',
+      dataSourceMode: 'REAL',
+      title: 'Oferta Shopee Vencida',
+      urlOriginal: 'https://shopee.com.br/product/1242044379/18699254225',
+      urlAffiliate: 'https://s.shopee.com.br/3VmSFnOUcg',
+      canonicalCategory: 'esporte-e-lazer',
+      currentPrice: 39.9,
+      originalPrice: 74.9,
+      inStock: true,
+      qualityScore: 85,
+      filterStatus: 'APPROVED',
+      createdAt: new Date(Date.now() - 36 * 3600000).toISOString(),
+      updatedAt: new Date(Date.now() - 36 * 3600000).toISOString(),
+      expiresAt: new Date(Date.now() - 60000).toISOString(),
+    },
   ];
   const mockApi = http.createServer((req, res) => {
     if (req.url.startsWith('/ofertas/coletar-e-filtrar')) {
@@ -106,6 +125,7 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     const rootBody = await root.text();
     assert.equal(rootBody.includes('achoupromo0f-20'), false, 'HTML não deve expor tag Amazon');
     assert.equal(rootBody.includes('segredo-tag-20'), false, 'HTML não deve expor partnerTag');
+    assert.equal(rootBody.includes('achovitrine'), false, 'HTML não deve expor subId Shopee');
 
     const asset = await fetch(`http://127.0.0.1:${vitrinePort}/images/logo.svg`);
     assert.equal(asset.status, 200);
@@ -120,6 +140,8 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
     const healthJson = await healthRes.json();
     assert.equal(healthJson.amazon?.partnerTag, undefined, 'partnerTag não deve ser exposta em /health');
     assert.equal(healthJson.amazon?.shareEnabled, true);
+    assert.equal(healthJson.shopee?.enabled, true);
+    assert.equal(healthJson.shopee?.subId, undefined, 'subId Shopee não deve ser exposto em /health');
     assert.equal(healthJson.freshnessHours, 24);
     assert.equal(healthJson.refreshPolicy?.onLoad, true);
     assert.equal(healthJson.refreshPolicy?.intervalMinutes, 30);
@@ -171,6 +193,23 @@ test('server.mjs aplica headers de seguranca, forwards X-Internal-Api-Key, 413 e
       body: JSON.stringify({input: 'http://169.254.169.254/latest/meta-data'}),
     });
     assert.equal(convBad.status, 400);
+
+    // Validação de link Shopee: URL comum não vira link afiliado (422) e SSRF -> 400
+    const shpPlain = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/validate-link`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({input: 'https://shopee.com.br/product/1242044379/18699254225'}),
+    });
+    assert.equal(shpPlain.status, 422);
+    const shpPlainJson = await shpPlain.json();
+    assert.equal(shpPlainJson.isAffiliateLink, false);
+
+    const shpSsrf = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/validate-link`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({input: 'http://127.0.0.1/admin'}),
+    });
+    assert.equal(shpSsrf.status, 400);
 
     // 1a coleta forçada -> 200 + encaminha X-Internal-Api-Key da api-busca e forcarAtualizacao=true
     const c1 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect?force=1`, {method: 'POST'});

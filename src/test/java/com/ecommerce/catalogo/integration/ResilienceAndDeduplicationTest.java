@@ -223,5 +223,59 @@ class ResilienceAndDeduplicationTest {
         assertThat(res.offers().stream().filter(o -> "KBM-1001".equals(o.externalId())).findFirst().orElseThrow()
                 .pricing().currentPrice()).isEqualByComparingTo("649.00");
     }
+
+    @Test
+    void deduplicatorDeveDeduplicarShopeeComLinkEstavelEContinuarOperandoSeShopeeFalhar() {
+        Instant now = fixedClock.instant();
+        UnifiedOffer shp1 = new UnifiedOffer(
+                "shp-1", RetailerId.SHOPEE, "SHOPEE_CURATED", DataSourceMode.REAL,
+                "18699254225", null, null, "Creatina Monohidratada Pura 300g Dark Lab",
+                "https://shopee.com.br/product/1242044379/18699254225", "https://s.shopee.com.br/3VmSFnOUcg",
+                null, normalizer.buildPricing(new BigDecimal("39.90"), new BigDecimal("74.90"), "BRL", null, null, false),
+                null, new UnifiedOffer.Category(null, "esporte-e-lazer"), null, null, null,
+                new UnifiedOffer.Stock(true, null), new UnifiedOffer.Timestamps(now, now.plusSeconds(86400)), "h-shp1"
+        );
+        UnifiedOffer shpDup = new UnifiedOffer(
+                "shp-2", RetailerId.SHOPEE, "SHOPEE_CURATED", DataSourceMode.REAL,
+                "18699254225", null, null, "Creatina Monohidratada Pura 300g Dark Lab",
+                "https://shopee.com.br/product/1242044379/18699254225", "https://s.shopee.com.br/3VmSFnOUcg",
+                null, normalizer.buildPricing(new BigDecimal("39.90"), new BigDecimal("74.90"), "BRL", null, null, false),
+                null, new UnifiedOffer.Category(null, "esporte-e-lazer"), null, null, null,
+                new UnifiedOffer.Stock(true, null), new UnifiedOffer.Timestamps(now, now.plusSeconds(86400)), "h-shp1"
+        );
+
+        OfferDeduplicator.DeduplicationResult dedup = deduplicator.deduplicate(List.of(shp1, shpDup), true);
+        assertThat(dedup.offers()).hasSize(1);
+        assertThat(dedup.intraStoreDuplicatesRemoved()).isEqualTo(1);
+
+        // Se Shopee estiver sem Open API e sem catálogo curado, Amazon em sandbox continua funcionando normalmente
+        properties.getRetailers().getShopee().setEnabled(true);
+        properties.getRetailers().getShopee().setSandboxMode(false);
+        properties.getRetailers().getShopee().setCuratedCatalogEnabled(false);
+        properties.getRetailers().getShopee().setAppId("");
+        properties.getRetailers().getShopee().setAppSecret("");
+        properties.getRetailers().getAmazon().setEnabled(true);
+        properties.getRetailers().getAmazon().setSandboxMode(true);
+
+        ShopeeConnector shopee = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), new ObjectMapper().findAndRegisterModules());
+        AmazonConnector amazon = new AmazonConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), new ObjectMapper().findAndRegisterModules());
+        ConnectorRegistry registry = new ConnectorRegistry(List.of(shopee, amazon));
+        FilterServiceClient filterClient = new FilterServiceClient(properties, RestClient.builder(), fixedClock, "test-app");
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            OfferSearchOrchestratorService orchestrator = new OfferSearchOrchestratorService(
+                    registry, deduplicator, filterClient, executor, fixedClock);
+            AggregatedSearchResponse resp = orchestrator.searchAcrossRetailers(
+                    new SearchCriteria("Galaxy S24", null, null, null, Set.of(RetailerId.SHOPEE, RetailerId.AMAZON), true, 1, 10), false);
+            assertThat(resp.offers()).hasSize(1);
+            assertThat(resp.offers().get(0).retailer()).isEqualTo(RetailerId.AMAZON);
+            assertThat(resp.storeStatuses())
+                    .anyMatch(s -> s.retailer() == RetailerId.SHOPEE && "SKIPPED_MISSING_CREDENTIALS".equals(s.status()));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 }
 

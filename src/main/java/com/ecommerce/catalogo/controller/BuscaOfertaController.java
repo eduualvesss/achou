@@ -1,6 +1,7 @@
 package com.ecommerce.catalogo.controller;
 
 import com.ecommerce.catalogo.controller.dto.AmazonSiteStripeOfferRequest;
+import com.ecommerce.catalogo.controller.dto.ShopeeAffiliateOfferRequest;
 import com.ecommerce.catalogo.exception.RegraDeNegocioException;
 import com.ecommerce.catalogo.integration.exception.ConnectorConfigurationException;
 import com.ecommerce.catalogo.integration.model.*;
@@ -74,6 +75,20 @@ public class BuscaOfertaController {
             @Valid @RequestBody AmazonSiteStripeOfferRequest request
     ) {
         return ResponseEntity.ok(orchestrator.submitAmazonSiteStripeOffer(request));
+    }
+
+    @GetMapping("/shopee/link-busca")
+    public Map<String, Object> buscarLinkShopee(
+            @RequestParam(defaultValue = "") String termo
+    ) {
+        return orchestrator.buildShopeeSearchLinks(termo);
+    }
+
+    @PostMapping("/shopee/manual")
+    public ResponseEntity<Map<String, Object>> cadastrarOfertaManualShopee(
+            @Valid @RequestBody ShopeeAffiliateOfferRequest request
+    ) {
+        return ResponseEntity.ok(orchestrator.submitShopeeManualOffer(request));
     }
 
     @GetMapping("/{loja}/{idExterno}")

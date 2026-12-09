@@ -183,20 +183,26 @@ public class IntegrationProperties {
     public static class Shopee {
         private boolean enabled = true;
         private boolean sandboxMode = false;
+        private boolean curatedCatalogEnabled = true;
         private String apiUrl = "https://open-api.affiliate.shopee.com.br/graphql";
         private String appId = "";
         private String appSecret = "";
+        private String subId = "achovitrine";
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public boolean isSandboxMode() { return sandboxMode; }
         public void setSandboxMode(boolean sandboxMode) { this.sandboxMode = sandboxMode; }
+        public boolean isCuratedCatalogEnabled() { return curatedCatalogEnabled; }
+        public void setCuratedCatalogEnabled(boolean curatedCatalogEnabled) { this.curatedCatalogEnabled = curatedCatalogEnabled; }
         public String getApiUrl() { return apiUrl; }
         public void setApiUrl(String apiUrl) { this.apiUrl = apiUrl; }
         public String getAppId() { return appId; }
         public void setAppId(String appId) { this.appId = appId; }
         public String getAppSecret() { return appSecret; }
         public void setAppSecret(String appSecret) { this.appSecret = appSecret; }
+        public String getSubId() { return subId; }
+        public void setSubId(String subId) { this.subId = subId; }
     }
 
     public static class AliExpress {

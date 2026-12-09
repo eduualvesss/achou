@@ -35,17 +35,25 @@ class ExpansaoApiIntegrationTest {
 
     @Test
     void deveOperarGestaoDeConectoresBuscaAgregadaEmSandboxEManterRetrocompatibilidadeDeProdutos() throws Exception {
-        // 1. Sem credenciais e sandbox=false por padrão, busca não fabrica ofertas falsas
-        mockMvc.perform(patch("/lojas/SHOPEE/modo")
+        // 1. AliExpress sem credenciais e sandbox=false não fabrica ofertas falsas; Shopee sem Open API usa catálogo curado
+        mockMvc.perform(patch("/lojas/ALIEXPRESS/modo")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"sandboxMode\": false}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.operationalStatus").value("MISSING_CREDENTIALS"));
 
-        mockMvc.perform(get("/ofertas/busca").param("lojas", "SHOPEE"))
+        mockMvc.perform(get("/ofertas/busca").param("lojas", "ALIEXPRESS"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalReturned").value(0))
                 .andExpect(jsonPath("$.storeStatuses[0].status").value("SKIPPED_MISSING_CREDENTIALS"));
+
+        mockMvc.perform(get("/lojas/SHOPEE/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.operationalStatus").value("UP_REAL"));
+
+        mockMvc.perform(get("/ofertas/busca").param("lojas", "SHOPEE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.storeStatuses[0].status").value("SUCCESS"));
 
         // 2. Ativa explicitamente sandbox em SHOPEE e AMAZON e executa busca deduplicada
         mockMvc.perform(patch("/lojas/SHOPEE/ativar").param("sandbox", "true"))
@@ -106,6 +114,64 @@ class ExpansaoApiIntegrationTest {
                 .andExpect(status().isMethodNotAllowed());
 
         mockMvc.perform(get("/produtos/SKU-TEST-01/preco-final").param("quantidade", "abc"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void deveExporEndpointsShopeeLinkBuscaECadastroManualSemVazarSegredos() throws Exception {
+        mockMvc.perform(get("/ofertas/shopee/link-busca").param("termo", "creatina"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.retailer").value("SHOPEE"))
+                .andExpect(jsonPath("$.searchUrl").value("https://shopee.com.br/search?keyword=creatina"))
+                .andExpect(jsonPath("$.affiliatePortalUrl").value("https://affiliate.shopee.com.br/offer/custom_link"))
+                .andExpect(jsonPath("$.affiliateAttributionIncluded").value(false))
+                .andExpect(jsonPath("$.recommendedSubId").value("achovitrine"))
+                .andExpect(jsonPath("$.appSecret").doesNotExist())
+                .andExpect(jsonPath("$.appId").doesNotExist());
+
+        String futureExpiresAt = java.time.Instant.now().plusSeconds(3600).toString();
+        String validPayload = """
+                {
+                  "productUrl": "https://shopee.com.br/product/1242044379/18699254225",
+                  "affiliateUrl": "https://s.shopee.com.br/3VmSFnOUcg",
+                  "title": "Creatina Monohidratada Pura 300g Dark Lab - 100%% Pura",
+                  "currentPrice": 39.90,
+                  "originalPrice": 74.90,
+                  "imageUrl": "https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3",
+                  "category": "esporte-e-lazer",
+                  "inStock": true,
+                  "officialStore": true,
+                  "rating": 4.9,
+                  "reviewsCount": 73582,
+                  "expiresAt": "%s",
+                  "sendToFilter": false
+                }
+                """.formatted(futureExpiresAt);
+
+        mockMvc.perform(post("/ofertas/shopee/manual")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.retailer").value("SHOPEE"))
+                .andExpect(jsonPath("$.offer.externalId").value("18699254225"))
+                .andExpect(jsonPath("$.offer.connectorSource").value("SHOPEE_CURATED"))
+                .andExpect(jsonPath("$.offer.urlAffiliate").value("https://s.shopee.com.br/3VmSFnOUcg"))
+                .andExpect(jsonPath("$.filterDispatch.status").value("SKIPPED_BY_REQUEST"));
+
+        String invalidLinkPayload = """
+                {
+                  "productUrl": "https://shopee.com.br/product/1242044379/18699254225",
+                  "affiliateUrl": "https://shopee.com.br/product/1242044379/18699254225",
+                  "title": "Creatina",
+                  "currentPrice": 39.90,
+                  "expiresAt": "%s",
+                  "sendToFilter": false
+                }
+                """.formatted(futureExpiresAt);
+
+        mockMvc.perform(post("/ofertas/shopee/manual")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidLinkPayload))
                 .andExpect(status().isBadRequest());
     }
 }
