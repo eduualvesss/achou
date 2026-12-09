@@ -91,7 +91,7 @@ public class KabumHybridConnector extends LomadeeRetailerConnector {
         }
         int basePage = Math.max(1, criteria.page());
         int targetLimit = Math.max(1, Math.min(50, criteria.limit()));
-        int pageCount = notBlank(criteria.keyword()) ? 1 : 3;
+        int pageCount = notBlank(criteria.keyword()) ? (basePage > 1 ? 2 : 1) : 3;
         int pageSize = 50;
 
         Map<String, UnifiedOffer> byId = new LinkedHashMap<>();

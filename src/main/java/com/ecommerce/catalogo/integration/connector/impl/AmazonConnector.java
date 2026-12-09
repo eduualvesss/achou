@@ -259,12 +259,13 @@ public class AmazonConnector extends AbstractRetailerConnector {
 
     protected List<UnifiedOffer> executeSiteStripeCatalogSearch(SearchCriteria criteria) {
         int limit = Math.max(1, Math.min(50, criteria.limit()));
+        int page = Math.max(1, Math.min(10, criteria.page()));
         String rawKeyword = criteria.keyword() == null ? "" : criteria.keyword();
         String normalizedQuery = normalizeSearchQuery(rawKeyword);
         Map<String, UnifiedOffer> merged = new LinkedHashMap<>();
 
         if (!normalizedQuery.isEmpty()) {
-            for (UnifiedOffer liveOffer : searchPublicSiteStripe(normalizedQuery, limit)) {
+            for (UnifiedOffer liveOffer : searchPublicSiteStripe(normalizedQuery, limit, page)) {
                 merged.putIfAbsent(liveOffer.externalId(), liveOffer);
                 if (merged.size() >= limit) {
                     return List.copyOf(merged.values());
@@ -305,17 +306,23 @@ public class AmazonConnector extends AbstractRetailerConnector {
         return List.copyOf(merged.values());
     }
 
+    protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems) {
+        return searchPublicSiteStripe(query, maxItems, 1);
+    }
+
     /**
      * Consulta pública controlada em amazon.com.br/s?k=... (gzip, 4s timeout),
      * abortando imediatamente em CAPTCHA/anti-bot sem tentar burlar proteção.
      */
-    protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems) {
+    protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems, int page) {
         if (!notBlank(query) || maxItems <= 0) {
             return List.of();
         }
         try {
+            int safePage = Math.max(1, Math.min(10, page));
             String searchUrl = "https://www.amazon.com.br/s?k="
-                    + URLEncoder.encode(query.trim(), StandardCharsets.UTF_8);
+                    + URLEncoder.encode(query.trim(), StandardCharsets.UTF_8)
+                    + (safePage > 1 ? "&page=" + safePage : "");
             HttpRequest request = HttpRequest.newBuilder(URI.create(searchUrl))
                     .timeout(Duration.ofMillis(4000))
                     .header("User-Agent", "Mozilla/5.0 (compatible; AchoCatalogoBot/1.0)")

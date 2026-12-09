@@ -684,10 +684,12 @@ class RetailerConnectorsUnitTest {
         IntegrationProperties.Amazon cfg = properties.getRetailers().getAmazon();
         cfg.setPartnerTag("achoupromo0f-20");
 
+        java.util.List<Integer> requestedPages = new java.util.ArrayList<>();
         AmazonConnector connector = new AmazonConnector(
                 properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper) {
             @Override
-            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems) {
+            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems, int page) {
+                requestedPages.add(page);
                 return List.of();
             }
 
@@ -764,10 +766,12 @@ class RetailerConnectorsUnitTest {
         cfg.setCredentialSecret("");
         cfg.setPartnerTag("achoupromo0f-20");
 
+        java.util.List<Integer> requestedPages = new java.util.ArrayList<>();
         AmazonConnector connector = new AmazonConnector(
                 properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper) {
             @Override
-            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems) {
+            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems, int page) {
+                requestedPages.add(page);
                 return List.of();
             }
 
@@ -1073,10 +1077,12 @@ class RetailerConnectorsUnitTest {
         cfg.setCredentialSecret("");
         cfg.setPartnerTag("achoupromo0f-20");
 
+        java.util.List<Integer> requestedPages = new java.util.ArrayList<>();
         AmazonConnector connector = new AmazonConnector(
                 properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper) {
             @Override
-            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems) {
+            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems, int page) {
+                requestedPages.add(page);
                 return List.of();
             }
 
@@ -1106,6 +1112,11 @@ class RetailerConnectorsUnitTest {
         List<UnifiedOffer> mousepads = connector.search(
                 new SearchCriteria("mousepad", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 50));
         assertThat(mousepads.size()).isGreaterThanOrEqualTo(3);
+
+        List<UnifiedOffer> mousepadsPage2 = connector.search(
+                new SearchCriteria("mousepad", null, null, null, Set.of(RetailerId.AMAZON), true, 2, 50));
+        assertThat(mousepadsPage2.size()).isGreaterThanOrEqualTo(3);
+        assertThat(requestedPages).contains(2);
 
         List<UnifiedOffer> tvs = connector.search(
                 new SearchCriteria("tv", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 50));

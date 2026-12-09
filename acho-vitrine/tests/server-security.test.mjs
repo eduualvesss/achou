@@ -341,9 +341,22 @@ test('POST /api/collect?termo normaliza variacoes e isola cooldown por termo', a
     assert.equal(r3.status, 200);
     const r3Json = await r3.json();
     assert.equal(r3Json.searchTerm, 'mousepad');
-    assert.equal(collectCalls.length, 3);
+    assert.equal(r3Json.searchPage, 1);
+
+    const r4 = await fetch(`http://127.0.0.1:${vitrinePort}/api/collect?termo=mousepad&force=1&pagina=2&limite=80`, {method: 'POST'});
+    assert.equal(r4.status, 200);
+    const r4Json = await r4.json();
+    assert.equal(r4Json.searchTerm, 'mousepad');
+    assert.equal(r4Json.searchPage, 2);
+    assert.equal(r4Json.cooldown, undefined);
+
+    assert.equal(collectCalls.length, 4);
     assert.match(collectCalls[1], /termo=air\+fryer|termo=air%20fryer/);
     assert.match(collectCalls[2], /termo=mousepad/);
+    assert.match(collectCalls[3], /termo=mousepad/);
+    assert.match(collectCalls[3], /pagina=2/);
+    assert.match(collectCalls[3], /limite=80/);
+    assert.match(collectCalls[3], /forcarAtualizacao=true/);
   } finally {
     proc.kill();
     mockApi.close();

@@ -299,7 +299,7 @@ function summarizeCollection(payload, durationMs) {
   };
 }
 
-async function runCollect({termo = '', force = false} = {}) {
+async function runCollect({termo = '', force = false, pagina = 1, limite = null} = {}) {
   if (!searchCollectUrl) {
     const current = await offers();
     return {status: current.status, body: {...current.body, skipped: true}};
@@ -307,16 +307,21 @@ async function runCollect({termo = '', force = false} = {}) {
 
   const rawTerm = String(termo || '').trim().slice(0, 80);
   const normalizedTerm = rawTerm ? normalizeStoreSearchTerm(rawTerm) : '';
+  const safePage = Math.max(1, Math.min(10, Number.isFinite(Number(pagina)) ? Math.trunc(Number(pagina)) : 1));
+  const rawLimit = (limite !== null && limite !== undefined && limite !== '') ? Number(limite) : (safePage > 1 ? 80 : null);
+  const safeLimit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.max(10, Math.min(100, Math.trunc(rawLimit))) : null;
 
   if (normalizedTerm) {
     if (lastSearchByTerm.size > 200) lastSearchByTerm.clear();
+    const termKey = `${normalizedTerm}#p${safePage}`;
     const termCooldown = Math.min(collectCooldownMs, 10000);
-    const prevAt = lastSearchByTerm.get(normalizedTerm) || 0;
-    if (!searchInflightByTerm.has(normalizedTerm) && prevAt && Date.now() - prevAt < termCooldown) {
+    const prevAt = lastSearchByTerm.get(termKey) || 0;
+    const skipTermCooldown = force && safePage > 1;
+    if (!skipTermCooldown && !searchInflightByTerm.has(termKey) && prevAt && Date.now() - prevAt < termCooldown) {
       const current = await offers();
-      return {status: current.status, body: {...current.body, searchTerm: normalizedTerm, cooldown: true, collection: lastCollectionSummary}};
+      return {status: current.status, body: {...current.body, searchTerm: normalizedTerm, searchPage: safePage, cooldown: true, collection: lastCollectionSummary}};
     }
-    const existing = searchInflightByTerm.get(normalizedTerm);
+    const existing = searchInflightByTerm.get(termKey);
     if (existing) return existing;
 
     const searchPromise = (async () => {
@@ -325,6 +330,8 @@ async function runCollect({termo = '', force = false} = {}) {
         const target = new URL(searchCollectUrl);
         target.searchParams.set('termo', normalizedTerm);
         target.searchParams.set('forcarAtualizacao', 'true');
+        if (safePage > 1) target.searchParams.set('pagina', String(safePage));
+        if (safeLimit) target.searchParams.set('limite', String(safeLimit));
         const headers = {Accept: 'application/json'};
         if (searchApiKey) headers['X-Internal-Api-Key'] = searchApiKey;
         const res = await fetchWithRetry(
@@ -338,27 +345,28 @@ async function runCollect({termo = '', force = false} = {}) {
         lastCollectionSummary = summary;
         console.info('Achô: busca ao vivo concluída —', JSON.stringify({
           termo: normalizedTerm,
+          pagina: safePage,
           collected: summary.collected,
           approved: summary.approved,
           rejected: summary.rejected,
           storesOk: summary.storesOk,
         }));
-        lastSearchByTerm.set(normalizedTerm, Date.now());
+        lastSearchByTerm.set(termKey, Date.now());
         cache = null;
         const latest = await offers({forceFresh: true});
-        return {status: latest.status, body: {...latest.body, searchTerm: normalizedTerm, collection: summary}};
+        return {status: latest.status, body: {...latest.body, searchTerm: normalizedTerm, searchPage: safePage, collection: summary}};
       } catch (error) {
         console.error(`Achô: falha na busca ao vivo (${normalizedTerm}) —`, error.message);
         const current = await offers();
         if (current.status === 200) {
-          return {status: 200, body: {...current.body, searchTerm: normalizedTerm, collectError: error.message, collection: lastCollectionSummary}};
+          return {status: 200, body: {...current.body, searchTerm: normalizedTerm, searchPage: safePage, collectError: error.message, collection: lastCollectionSummary}};
         }
         return {status: 502, body: {error: 'Não foi possível buscar produtos nas lojas no momento'}};
       } finally {
-        searchInflightByTerm.delete(normalizedTerm);
+        searchInflightByTerm.delete(termKey);
       }
     })();
-    searchInflightByTerm.set(normalizedTerm, searchPromise);
+    searchInflightByTerm.set(termKey, searchPromise);
     return searchPromise;
   }
 
@@ -606,7 +614,9 @@ const server = http.createServer(async (req, res) => {
       const bodyParams = await readJsonParams(req);
       const termo = String(url.searchParams.get('termo') || bodyParams.termo || '').trim().slice(0, 80);
       const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true' || bodyParams.force === true;
-      const {status, body} = await runCollect({termo, force});
+      const pagina = url.searchParams.get('pagina') ?? bodyParams.pagina ?? 1;
+      const limite = url.searchParams.get('limite') ?? bodyParams.limite ?? null;
+      const {status, body} = await runCollect({termo, force, pagina, limite});
       return sendResponse(req, res, {
         status,
         contentType: 'application/json',
