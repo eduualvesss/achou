@@ -796,10 +796,10 @@ class RetailerConnectorsUnitTest {
             assertThat(o.urlAffiliate()).contains("tag=achoupromo0f-20").contains("linkCode=ll1").contains("language=pt_BR");
         });
 
-        List<UnifiedOffer> kindleOnly = connector.search(
-                new SearchCriteria("Kindle", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 12));
-        assertThat(kindleOnly).hasSize(2);
-        assertThat(kindleOnly).allMatch(o -> o.title().contains("Kindle"));
+        List<UnifiedOffer> echoOnly = connector.search(
+                new SearchCriteria("Echo", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 12));
+        assertThat(echoOnly).hasSize(2);
+        assertThat(echoOnly).allMatch(o -> o.title().contains("Echo"));
         assertThat(connector.getOffer("B09B8XVSDP")).isPresent();
 
         assertThat(AmazonConnector.extractProductImageFromHtml(
@@ -1116,7 +1116,30 @@ class RetailerConnectorsUnitTest {
         List<UnifiedOffer> mousepadsPage2 = connector.search(
                 new SearchCriteria("mousepad", null, null, null, Set.of(RetailerId.AMAZON), true, 2, 50));
         assertThat(mousepadsPage2.size()).isGreaterThanOrEqualTo(3);
-        assertThat(requestedPages).contains(2);
+        assertThat(requestedPages).contains(1, 2);
+
+        AmazonConnector liveOverrideConnector = new AmazonConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper) {
+            @Override
+            protected List<UnifiedOffer> searchPublicSiteStripe(String query, int maxItems, int page) {
+                return List.of();
+            }
+
+            @Override
+            protected Optional<LiveAmazonSnapshot> fetchLiveSnapshot(String canonicalUrl, Instant fetchedAt) {
+                return Optional.of(new LiveAmazonSnapshot(
+                        new BigDecimal("399.00"),
+                        new BigDecimal("399.00"),
+                        "https://m.media-amazon.com/images/I/live.jpg",
+                        fetchedAt
+                ));
+            }
+        };
+        UnifiedOffer expiredPromo = liveOverrideConnector.search(
+                new SearchCriteria("Echo Dot", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 5))
+                .get(0);
+        assertThat(expiredPromo.pricing().currentPrice()).isEqualByComparingTo("399.00");
+        assertThat(expiredPromo.pricing().discountPercentage()).isEqualByComparingTo("0.00");
 
         List<UnifiedOffer> tvs = connector.search(
                 new SearchCriteria("tv", null, null, null, Set.of(RetailerId.AMAZON), true, 1, 50));

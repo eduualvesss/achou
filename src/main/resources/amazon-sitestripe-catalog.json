@@ -2,7 +2,7 @@
   {
     "productUrlOrAsin": "B09B8XVSDP",
     "title": "Echo Dot Smart speaker com Alexa, Wi-Fi e Bluetooth — Cor Branca",
-    "currentPrice": 479,
+    "currentPrice": 389,
     "originalPrice": 649,
     "imageUrl": "https://m.media-amazon.com/images/I/61aCuWauwBL._AC_SL1000_.jpg",
     "category": "tecnologia",
@@ -12,22 +12,10 @@
     "reviewsCount": 14200
   },
   {
-    "productUrlOrAsin": "B09WXVH7WK",
-    "title": "Echo Pop | Smart speaker compacto com som envolvente e Alexa — Cor Branca",
-    "currentPrice": 299,
-    "originalPrice": 399,
-    "imageUrl": "https://m.media-amazon.com/images/I/8102S5c3wnL._AC_SL1500_.jpg",
-    "category": "audio-e-video",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.8,
-    "reviewsCount": 9800
-  },
-  {
     "productUrlOrAsin": "B09B2TSNNN",
     "title": "Echo Show 5 (Geração mais recente) | Smart display com Alexa — Cor Preta",
-    "currentPrice": 649,
-    "originalPrice": 799,
+    "currentPrice": 629,
+    "originalPrice": 849,
     "imageUrl": "https://m.media-amazon.com/images/I/81R7B3TwIBL._AC_SL1500_.jpg",
     "category": "casa-e-decoracao",
     "freeShipping": true,
@@ -36,34 +24,10 @@
     "reviewsCount": 3600
   },
   {
-    "productUrlOrAsin": "B09SWTG9GF",
-    "title": "Kindle 11ª Geração 16 GB | Tela antirreflexo 300 ppi — Cor Preta",
-    "currentPrice": 549,
-    "originalPrice": 699,
-    "imageUrl": "https://m.media-amazon.com/images/I/81ZvbEt1aAL._AC_SL1500_.jpg",
-    "category": "tecnologia",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.9,
-    "reviewsCount": 6300
-  },
-  {
-    "productUrlOrAsin": "B0CFPL6CFY",
-    "title": "Amazon Kindle Paperwhite 16 GB (Modelo 2024) | Tela antirreflexo de 7\"",
-    "currentPrice": 899,
-    "originalPrice": 1149,
-    "imageUrl": "https://m.media-amazon.com/images/I/51XHtJLmjkL._AC_SL1000_.jpg",
-    "category": "tecnologia",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.9,
-    "reviewsCount": 4100
-  },
-  {
     "productUrlOrAsin": "B0DVK166SV",
     "title": "Amazon Fire TV Stick HD | Streaming com Controle Remoto por Voz Alexa",
-    "currentPrice": 289,
-    "originalPrice": 359,
+    "currentPrice": 269,
+    "originalPrice": 479,
     "imageUrl": "https://m.media-amazon.com/images/I/61EwP1HwXlL._AC_SL1500_.jpg",
     "category": "audio-e-video",
     "freeShipping": true,
@@ -74,7 +38,7 @@
   {
     "productUrlOrAsin": "B0GSGYB632",
     "title": "Amazon Fire TV Stick 4K | Streaming Ultra HD com Wi-Fi 6 e Alexa",
-    "currentPrice": 449,
+    "currentPrice": 350.1,
     "originalPrice": 579,
     "imageUrl": "https://m.media-amazon.com/images/I/61OM9B2tmhL._AC_SL1500_.jpg",
     "category": "audio-e-video",
@@ -84,69 +48,9 @@
     "reviewsCount": 2900
   },
   {
-    "productUrlOrAsin": "B0DBR3DZWG",
-    "title": "SSD Kingston NV3 1TB M.2 2280 NVMe Gen4 — SNV3S/1000G",
-    "currentPrice": 799,
-    "originalPrice": 997.49,
-    "imageUrl": "https://m.media-amazon.com/images/I/71ZnK38jZzL._AC_SL1500_.jpg",
-    "category": "informatica",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.9,
-    "reviewsCount": 1450
-  },
-  {
-    "productUrlOrAsin": "B0FCQ2CR99",
-    "title": "Console Portátil Retroid Pocket 4 Pro 16 Bits — Cinza",
-    "currentPrice": 2999,
-    "originalPrice": 3799.9,
-    "imageUrl": "https://m.media-amazon.com/images/I/51mH4KtkiyL._AC_SL1200_.jpg",
-    "category": "games",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.7,
-    "reviewsCount": 320
-  },
-  {
-    "productUrlOrAsin": "B0DTT4H4QJ",
-    "title": "Placa de Vídeo ASRock Radeon RX 9070 XT Taichi OC 16GB GDDR6",
-    "currentPrice": 7390,
-    "originalPrice": 8890.9,
-    "imageUrl": "https://m.media-amazon.com/images/I/613MWdeckuL._AC_SL1200_.jpg",
-    "category": "informatica",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.9,
-    "reviewsCount": 180
-  },
-  {
-    "productUrlOrAsin": "B09C66FYCR",
-    "title": "ROG Xbox Ally 7\" 120Hz Ryzen Z2A 16GB 512GB SSD — Branco",
-    "currentPrice": 4199,
-    "originalPrice": 4999.9,
-    "imageUrl": "https://m.media-amazon.com/images/I/519ly9AVtcL._AC_SL1000_.jpg",
-    "category": "games",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.8,
-    "reviewsCount": 140
-  },
-  {
-    "productUrlOrAsin": "B09CD6VNGC",
-    "title": "Asus ROG Ally X Z2 Extreme 24GB 1TB SSD Tela 7\" 120Hz — Preto",
-    "currentPrice": 4199,
-    "originalPrice": 4999.9,
-    "imageUrl": "https://m.media-amazon.com/images/I/61O8Q5AHyfL._AC_SL1500_.jpg",
-    "category": "games",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.9,
-    "reviewsCount": 110
-  },
-  {
     "productUrlOrAsin": "B0DY3G3MJW",
     "title": "Air Fryer Philco 4L Revestimento Redstone 1500W PAF40A 220V",
-    "currentPrice": 229,
+    "currentPrice": 206.1,
     "originalPrice": 357,
     "imageUrl": "https://m.media-amazon.com/images/I/51TMCXmRIdL._AC_UL640_QL65_.jpg",
     "category": "eletrodomesticos",
@@ -336,18 +240,6 @@
     "reviewsCount": 89
   },
   {
-    "productUrlOrAsin": "B0G71HDJSM",
-    "title": "Smart TV Philco Roku TV Full HD HDR10 Dolby Audio 43” P43CRA",
-    "currentPrice": 1289.14,
-    "originalPrice": 1599,
-    "imageUrl": "https://m.media-amazon.com/images/I/51mIxc22QdL._AC_UL640_QL65_.jpg",
-    "category": "audio-e-video",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.6,
-    "reviewsCount": 489
-  },
-  {
     "productUrlOrAsin": "B0F5X4LL89",
     "title": "Samsung Smart TV 50\" Crystal UHD 4K U8600F 2025",
     "currentPrice": 1994.05,
@@ -480,18 +372,6 @@
     "reviewsCount": 3149
   },
   {
-    "productUrlOrAsin": "B0HD7RD8F1",
-    "title": "Notebook Samsung Galaxy Book Go, Windows 11 Home, Snapdragon | Windows 11 Home, 4GB RAM, 128GB UFS, 1.38kg",
-    "currentPrice": 2184.05,
-    "originalPrice": 3099,
-    "imageUrl": "https://m.media-amazon.com/images/I/71mg-93pBzL._AC_UL640_QL65_.jpg",
-    "category": "computadores",
-    "freeShipping": true,
-    "officialStore": true,
-    "rating": 4.4,
-    "reviewsCount": 26
-  },
-  {
     "productUrlOrAsin": "B0CYW2N6TX",
     "title": "Notebook ASUS VivoBook Go 15, AMD RYZEN 5 7520U, 8GB, 512GB SSD, KeepOS/Linux, Tela 15,6\" FHD, Mixed Black - E1504FA-NJ732",
     "currentPrice": 2889.14,
@@ -598,5 +478,65 @@
     "officialStore": true,
     "rating": 4.8,
     "reviewsCount": 12737
+  },
+  {
+    "productUrlOrAsin": "B07DTN9W36",
+    "title": "Brilhante Limpeza Total - Lava Roupas Líquido 3L",
+    "currentPrice": 23.69,
+    "originalPrice": 39.99,
+    "imageUrl": "https://m.media-amazon.com/images/I/71jvqKocIgL._AC_UL640_QL65_.jpg",
+    "category": "casa-e-decoracao",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.8,
+    "reviewsCount": 30250
+  },
+  {
+    "productUrlOrAsin": "B0DK4975DJ",
+    "title": "NIVEA Kit Loção Hidratante Milk Pele Seca a Extrasseca 400ml (2 unidades)",
+    "currentPrice": 34.99,
+    "originalPrice": 43.9,
+    "imageUrl": "https://m.media-amazon.com/images/I/71Exl60wVRL._AC_UL640_QL65_.jpg",
+    "category": "beleza-e-saude",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.9,
+    "reviewsCount": 10543
+  },
+  {
+    "productUrlOrAsin": "B08BGQY8RN",
+    "title": "Colgate Total Antitártaro Creme Dental com Flúor, 3 x 90 g",
+    "currentPrice": 22.32,
+    "originalPrice": 32.08,
+    "imageUrl": "https://m.media-amazon.com/images/I/71hlHHwRKsL._AC_UL640_QL65_.jpg",
+    "category": "beleza-e-saude",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.8,
+    "reviewsCount": 10829
+  },
+  {
+    "productUrlOrAsin": "B097NRKZYH",
+    "title": "Colgate Sensitive Pro Alívio Imediato Creme Dental, 3 x 90 g",
+    "currentPrice": 21.75,
+    "originalPrice": 35.88,
+    "imageUrl": "https://m.media-amazon.com/images/I/71SHEEZ7RjL._AC_UL640_QL65_.jpg",
+    "category": "beleza-e-saude",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.9,
+    "reviewsCount": 19349
+  },
+  {
+    "productUrlOrAsin": "B08K4HMYHH",
+    "title": "Colgate Slim Soft Black Escova de Dente Macia, 4 Unidades",
+    "currentPrice": 29.06,
+    "originalPrice": 35.53,
+    "imageUrl": "https://m.media-amazon.com/images/I/81megt2vE7L._AC_UL640_QL65_.jpg",
+    "category": "beleza-e-saude",
+    "freeShipping": true,
+    "officialStore": true,
+    "rating": 4.8,
+    "reviewsCount": 50070
   }
 ]

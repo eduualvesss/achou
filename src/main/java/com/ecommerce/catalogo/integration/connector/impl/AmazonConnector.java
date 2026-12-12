@@ -288,19 +288,21 @@ public class AmazonConnector extends AbstractRetailerConnector {
             return List.copyOf(merged.values());
         }
 
+        for (UnifiedOffer liveOffer : searchPublicSiteStripe("ofertas", Math.min(limit, 25))) {
+            merged.putIfAbsent(liveOffer.externalId(), liveOffer);
+            if (merged.size() >= limit) {
+                return List.copyOf(merged.values());
+            }
+        }
         List<AmazonSiteStripeOfferRequest> catalog = loadSiteStripeCatalog();
-        List<AmazonSiteStripeOfferRequest> slice = catalog.subList(0, Math.min(limit, catalog.size()));
+        int remaining = limit - merged.size();
+        List<AmazonSiteStripeOfferRequest> slice = catalog.subList(0, Math.min(remaining, catalog.size()));
         refreshLiveSnapshotsWithinBudget(slice);
         for (AmazonSiteStripeOfferRequest item : slice) {
             UnifiedOffer offer = buildSiteStripeOffer(item);
             merged.putIfAbsent(offer.externalId(), offer);
-        }
-        if (merged.size() < limit) {
-            for (UnifiedOffer extra : searchPublicSiteStripe("ofertas", limit - merged.size())) {
-                merged.putIfAbsent(extra.externalId(), extra);
-                if (merged.size() >= limit) {
-                    break;
-                }
+            if (merged.size() >= limit) {
+                break;
             }
         }
         return List.copyOf(merged.values());
@@ -334,7 +336,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
             if (response.statusCode() != 200) {
                 return List.of();
             }
-            String html = readHttpHtmlBody(response, 655_360);
+            String html = readHttpHtmlBody(response, 1_048_576);
             List<UnifiedOffer> parsed = parsePublicSearchResults(html, clock.instant());
             if (parsed.size() > maxItems) {
                 return parsed.subList(0, maxItems);
@@ -852,17 +854,13 @@ public class AmazonConnector extends AbstractRetailerConnector {
                 cleanImageUrl = live.imageUrl();
             }
             if (live.currentPrice() != null && live.currentPrice().compareTo(MIN_LIVE_PRICE) >= 0) {
-                BigDecimal candidateOriginal = (live.originalPrice() != null && live.originalPrice().compareTo(live.currentPrice()) > 0)
-                        ? live.originalPrice()
-                        : effectiveOriginalPrice;
-                if (candidateOriginal != null && candidateOriginal.compareTo(live.currentPrice()) > 0) {
-                    BigDecimal pct = candidateOriginal.subtract(live.currentPrice())
-                            .multiply(ONE_HUNDRED)
-                            .divide(candidateOriginal, 2, RoundingMode.HALF_UP);
-                    if (pct.compareTo(MIN_VALID_DISCOUNT_PCT) >= 0 && pct.compareTo(MAX_VALID_DISCOUNT_PCT) <= 0) {
-                        effectiveCurrentPrice = live.currentPrice();
-                        effectiveOriginalPrice = candidateOriginal;
-                    }
+                effectiveCurrentPrice = live.currentPrice();
+                if (live.originalPrice() != null) {
+                    effectiveOriginalPrice = live.originalPrice().compareTo(live.currentPrice()) > 0
+                            ? live.originalPrice()
+                            : live.currentPrice();
+                } else if (req.currentPrice() != null && live.currentPrice().compareTo(req.currentPrice()) > 0) {
+                    effectiveOriginalPrice = live.currentPrice();
                 }
             }
         }
@@ -960,7 +958,7 @@ public class AmazonConnector extends AbstractRetailerConnector {
             if (response.statusCode() != 200) {
                 return Optional.empty();
             }
-            String html = readHttpHtmlBody(response, 393_216);
+            String html = readHttpHtmlBody(response, 1_310_720);
             return extractLiveSnapshotFromHtml(html, fetchedAt);
         } catch (Exception ex) {
             return Optional.empty();
