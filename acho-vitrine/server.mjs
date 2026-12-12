@@ -116,7 +116,7 @@ async function fetchWithRetry(url, makeOptions, retries = 2) {
 
 async function fetchDirectDatabase() {
   const fetchedAt = new Date().toISOString();
-  const rows = await directDb.fetchApprovedOffers(500);
+  const rows = await directDb.fetchApprovedOffers(2000);
   if (!Array.isArray(rows)) return null;
   const result = normalizeOffers(rows, fetchedAt, {freshnessHours, shopeeCampaign1212});
   if (!result) throw Error('contrato: resposta direta do banco inválida');
