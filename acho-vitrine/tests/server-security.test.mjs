@@ -368,6 +368,121 @@ test('POST /api/collect?termo normaliza variacoes e isola cooldown por termo', a
       const proxyRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/img-proxy?url=${encodeURIComponent(badUrl)}`);
       assert.equal(proxyRes.status, 400, `URL bloqueada deve retornar 400: ${badUrl}`);
     }
+
+    // /api/shopee/import sem SHOPEE_IMPORT_TOKEN configurada retorna 404
+    const importDisabled = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/import`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify([{title: 'Teste'}]),
+    });
+    assert.equal(importDisabled.status, 404);
+  } finally {
+    proc.kill();
+    mockApi.close();
+  }
+});
+
+test('POST /api/shopee/import exige X-Import-Token (401) e repassa lote > 4KB com SEARCH_API_KEY', async () => {
+  let receivedImportKey = null;
+  let receivedBatchSize = 0;
+  const mockApi = http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/ofertas/shopee/manual/lote') {
+      receivedImportKey = req.headers['x-internal-api-key'] || null;
+      const chunks = [];
+      req.on('data', c => chunks.push(c));
+      req.on('end', () => {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        receivedBatchSize = Array.isArray(parsed) ? parsed.length : 0;
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({
+          accepted: receivedBatchSize,
+          rejected: 0,
+          filterDispatch: {status: 'SENT', approvedCount: receivedBatchSize, rejectedCount: 0},
+        }));
+      });
+      return;
+    }
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({content: []}));
+  });
+
+  const apiPort = await listenEphemeral(mockApi);
+  const vitrinePort = apiPort + 1002;
+  const proc = spawn(process.execPath, ['server.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(vitrinePort),
+      SEARCH_SERVICE_URL: `http://127.0.0.1:${apiPort}`,
+      SEARCH_API_KEY: 'chave-busca-import',
+      SHOPEE_IMPORT_TOKEN: 'segredo-import-1212',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout starting server.mjs')), 5000);
+      proc.stdout.on('data', chunk => {
+        if (String(chunk).includes('Achô:')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      proc.on('exit', code => {
+        clearTimeout(timer);
+        reject(new Error('server.mjs saiu com codigo ' + code));
+      });
+    });
+
+    const payload = Array.from({length: 25}, (_, i) => ({
+      productUrl: `https://shopee.com.br/product/123/${1000 + i}`,
+      title: `Oferta Shopee ${i} ` + 'x'.repeat(200),
+      currentPrice: 49.9,
+      originalPrice: 99.9,
+      imageUrl: 'https://down-br.img.susercontent.com/file/br-11134207-7r98o-test',
+      inStock: true,
+    }));
+    const rawBody = JSON.stringify(payload);
+    assert.ok(rawBody.length > 4096, 'payload de teste deve exceder 4096 bytes');
+
+    const noToken = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/import`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: rawBody,
+    });
+    assert.equal(noToken.status, 401);
+
+    const badToken = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/import`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Import-Token': 'errado'},
+      body: rawBody,
+    });
+    assert.equal(badToken.status, 401);
+
+    const okRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/import`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Import-Token': 'segredo-import-1212'},
+      body: rawBody,
+    });
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    assert.equal(okJson.accepted, 25);
+    assert.equal(okJson.rejected, 0);
+    assert.equal(okJson.filterDispatch?.status, 'SENT');
+    assert.equal(receivedImportKey, 'chave-busca-import');
+    assert.equal(receivedBatchSize, 25);
+    const okText = JSON.stringify(okJson);
+    assert.equal(okText.includes('chave-busca-import'), false);
+    assert.equal(okText.includes('segredo-import-1212'), false);
+    assert.equal(okText.includes(`127.0.0.1:${apiPort}`), false);
+
+    const tooMany = await fetch(`http://127.0.0.1:${vitrinePort}/api/shopee/import`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Import-Token': 'segredo-import-1212'},
+      body: JSON.stringify(Array.from({length: 101}, (_, i) => ({id: i}))),
+    });
+    assert.equal(tooMany.status, 400);
   } finally {
     proc.kill();
     mockApi.close();

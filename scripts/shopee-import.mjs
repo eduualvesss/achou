@@ -96,14 +96,26 @@ for (const raw of rawList) {
 console.log(`Shopee import: ${rawList.length} lidos, ${validItems.length} aprovados na pré-validação (${rawList.length - validItems.length} descartados).`);
 if (dryRun || !validItems.length) process.exit(0);
 
+const importTargetUrl = (process.env.IMPORT_TARGET_URL || '').trim();
+const importToken = (process.env.IMPORT_TOKEN || '').trim();
+if (importTargetUrl && !importToken) {
+  console.error('Defina IMPORT_TOKEN quando IMPORT_TARGET_URL estiver configurada.');
+  process.exit(1);
+}
+const useImportProxy = Boolean(importTargetUrl && importToken);
+
 const baseUrl = (process.env.SEARCH_SERVICE_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const apiKey = process.env.FILTER_INTERNAL_API_KEY || process.env.SEARCH_INTERNAL_API_KEY || '';
-const endpoint = `${baseUrl}/ofertas/shopee/manual/lote`;
+const endpoint = useImportProxy ? importTargetUrl : `${baseUrl}/ofertas/shopee/manual/lote`;
 
 for (let i = 0; i < validItems.length; i += 100) {
   const chunk = validItems.slice(i, i + 100);
   const headers = {'Content-Type': 'application/json', Accept: 'application/json'};
-  if (apiKey) headers['X-Internal-Api-Key'] = apiKey;
+  if (useImportProxy) {
+    headers['X-Import-Token'] = importToken;
+  } else if (apiKey) {
+    headers['X-Internal-Api-Key'] = apiKey;
+  }
   const res = await fetch(endpoint, {method: 'POST', headers, body: JSON.stringify(chunk)});
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {

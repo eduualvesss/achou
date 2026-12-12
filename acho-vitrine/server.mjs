@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {gzipSync} from 'node:zlib';
 import {demoSnapshot} from './src/demo.mjs';
@@ -39,6 +40,10 @@ const {
   collectCooldownMs,
   autoCollectIntervalMs,
 } = resolveUpstreamConfig(process.env); // X-Internal-Api-Key das APIs internas (fica só no servidor)
+
+const shopeeImportToken = String(process.env.SHOPEE_IMPORT_TOKEN || '').trim();
+const searchServiceBase = String(process.env.SEARCH_SERVICE_URL || '').trim() || searchCollectUrl || '';
+const shopeeImportUpstreamUrl = searchServiceBase ? new URL('/ofertas/shopee/manual/lote', searchServiceBase).href : '';
 
 const directDb = createDirectOffersReader(process.env);
 const cacheMs = Math.max(0, Number(process.env.CACHE_MS ?? 30000)); // evita polling excessivo mantendo dados frescos
@@ -548,6 +553,7 @@ async function resolveShopeeGoRedirect(searchParams) {
 const RATE_WINDOW_MS = 60_000;
 const COLLECT_RATE_MAX = Math.max(1, Number(process.env.COLLECT_RATE_MAX ?? 25));
 const LINK_RATE_MAX = Math.max(5, Number(process.env.LINK_RATE_MAX ?? 40));
+const IMPORT_RATE_MAX = Math.max(1, Number(process.env.IMPORT_RATE_MAX ?? 30));
 
 function createRateLimiter(maxPerWindow) {
   const buckets = new Map();
@@ -569,23 +575,150 @@ function createRateLimiter(maxPerWindow) {
 }
 const checkCollectRateLimit = createRateLimiter(COLLECT_RATE_MAX);
 const checkLinkRateLimit = createRateLimiter(LINK_RATE_MAX);
+const checkImportRateLimit = createRateLimiter(IMPORT_RATE_MAX);
 
+const IMPORT_MAX_BYTES = 512 * 1024;
 class PayloadTooLargeError extends Error {}
+class InvalidJsonError extends Error {}
 
-async function readJsonParams(req) {
+function constantTimeTokenEquals(expected, provided) {
+  if (!expected || typeof provided !== 'string' || !provided) return false;
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (expectedBuf.length !== providedBuf.length) {
+    timingSafeEqual(expectedBuf, expectedBuf);
+    return false;
+  }
+  return timingSafeEqual(expectedBuf, providedBuf);
+}
+
+async function readJsonBody(req, maxBytes = 4096) {
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > 4096) throw new PayloadTooLargeError();
+    if (total > maxBytes) throw new PayloadTooLargeError();
     chunks.push(chunk);
   }
-  if (!chunks.length) return {};
+  if (!chunks.length) return null;
   try {
-    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
+    throw new InvalidJsonError();
+  }
+}
+
+async function readJsonParams(req) {
+  try {
+    const parsed = await readJsonBody(req, 4096);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) throw error;
     return {};
+  }
+}
+
+async function handleShopeeImport(req, res) {
+  if (!shopeeImportToken) {
+    res.writeHead(404);
+    return res.end('Não encontrado');
+  }
+  if (!checkImportRateLimit(req)) {
+    return sendResponse(req, res, {
+      status: 429,
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+      extraHeaders: {'Retry-After': '60'},
+      body: JSON.stringify({ok: false, error: 'Muitas solicitações de importação. Tente novamente em instantes.'}),
+    });
+  }
+  const rawToken = req.headers['x-import-token'];
+  const providedToken = (Array.isArray(rawToken) ? rawToken[0] : String(rawToken || '')).trim();
+  if (!constantTimeTokenEquals(shopeeImportToken, providedToken)) {
+    return sendResponse(req, res, {
+      status: 401,
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+      body: JSON.stringify({ok: false, error: 'Não autorizado'}),
+    });
+  }
+  let items;
+  try {
+    items = await readJsonBody(req, IMPORT_MAX_BYTES);
+  } catch (error) {
+    if (error instanceof InvalidJsonError) {
+      return sendResponse(req, res, {
+        status: 400,
+        contentType: 'application/json',
+        cacheControl: 'no-store',
+        body: JSON.stringify({ok: false, error: 'JSON inválido'}),
+      });
+    }
+    throw error;
+  }
+  if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
+    return sendResponse(req, res, {
+      status: 400,
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+      body: JSON.stringify({ok: false, error: 'Envie um array JSON com 1 a 100 itens.'}),
+    });
+  }
+  if (!shopeeImportUpstreamUrl) {
+    return sendResponse(req, res, {
+      status: 503,
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+      body: JSON.stringify({ok: false, error: 'Serviço de busca não configurado'}),
+    });
+  }
+  try {
+    const headers = {'Content-Type': 'application/json', Accept: 'application/json'};
+    if (searchApiKey) headers['X-Internal-Api-Key'] = searchApiKey;
+    const upstreamRes = await fetchWithRetry(
+      shopeeImportUpstreamUrl,
+      () => ({
+        method: 'POST',
+        headers,
+        body: JSON.stringify(items),
+        signal: AbortSignal.timeout(collectTimeoutMs),
+      }),
+      1,
+    );
+    const payload = await upstreamRes.json().catch(() => ({}));
+    if (!upstreamRes.ok) {
+      const status = upstreamRes.status === 400 || upstreamRes.status === 422 ? upstreamRes.status : 502;
+      return sendResponse(req, res, {
+        status,
+        contentType: 'application/json',
+        cacheControl: 'no-store',
+        body: JSON.stringify({ok: false, error: 'Falha ao importar lote na API de busca'}),
+      });
+    }
+    cache = null;
+    const fd = payload?.filterDispatch && typeof payload.filterDispatch === 'object' ? payload.filterDispatch : null;
+    return sendResponse(req, res, {
+      status: 200,
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+      body: JSON.stringify({
+        accepted: Number(payload?.accepted ?? 0),
+        rejected: Number(payload?.rejected ?? 0),
+        filterDispatch: fd ? {
+          status: fd.status ?? null,
+          approvedCount: fd.approvedCount ?? null,
+          rejectedCount: fd.rejectedCount ?? null,
+        } : null,
+      }),
+    });
+  } catch (error) {
+    console.error('Achô: falha ao repassar importação Shopee —', error.message);
+    return sendResponse(req, res, {
+      status: 502,
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+      body: JSON.stringify({ok: false, error: 'Serviço de busca indisponível no momento'}),
+    });
   }
 }
 
@@ -753,6 +886,9 @@ const server = http.createServer(async (req, res) => {
         cacheControl: 'no-store',
         body: JSON.stringify(body),
       });
+    }
+    if (req.method === 'POST' && path === '/api/shopee/import') {
+      return await handleShopeeImport(req, res);
     }
     if (req.method === 'POST' && path === '/api/shopee/validate-link') {
       if (!checkLinkRateLimit(req)) {
