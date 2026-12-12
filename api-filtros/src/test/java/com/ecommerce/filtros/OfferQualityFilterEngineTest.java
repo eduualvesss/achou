@@ -379,6 +379,79 @@ class OfferQualityFilterEngineTest {
     }
 
     @Test
+    void deveAprovarPromocaoEstavelDentroDaToleranciaDaMedianaERejeitarAltaOuOriginalInflado() {
+        PriceStatisticsCalculator.PriceHistoryStats promoMedianStats = new PriceStatisticsCalculator.PriceHistoryStats(
+                new BigDecimal("700.00"),
+                new BigDecimal("700.00"),
+                new BigDecimal("699.00"),
+                5,
+                5,
+                new BigDecimal("1000.00")
+        );
+
+        // (a) Preco igual a mediana (700) com original plausivel (1000 -> 30% OFF) -> APPROVED com realDiscountVerified=false
+        UnifiedOfferDto stablePromo = buildOffer(
+                RetailerId.KABUM,
+                DataSourceMode.REAL,
+                new BigDecimal("700.00"),
+                new BigDecimal("1000.00"),
+                new BigDecimal("30.00"),
+                false,
+                BigDecimal.ZERO,
+                null,
+                new BigDecimal("4.8"),
+                true,
+                10,
+                true,
+                "https://www.kabum.com.br/produto/2001"
+        );
+        OfferQualityFilterEngine.EvaluationOutcome stableOutcome = engine.evaluate(stablePromo, store, promoMedianStats, now);
+        assertThat(stableOutcome.approved()).isTrue();
+        assertThat(stableOutcome.realDiscountVerified()).isFalse();
+        assertThat(stableOutcome.realDiscountPercentage()).isEqualByComparingTo("30.00");
+
+        // (b) Custo 6% acima da mediana (742 vs 700, tolerancia 2%) -> REJECTED com FAKE_DISCOUNT_DETECTED
+        UnifiedOfferDto aboveTolerance = buildOffer(
+                RetailerId.KABUM,
+                DataSourceMode.REAL,
+                new BigDecimal("742.00"),
+                new BigDecimal("1000.00"),
+                new BigDecimal("25.80"),
+                false,
+                BigDecimal.ZERO,
+                null,
+                new BigDecimal("4.8"),
+                true,
+                10,
+                true,
+                "https://www.kabum.com.br/produto/2002"
+        );
+        OfferQualityFilterEngine.EvaluationOutcome aboveOutcome = engine.evaluate(aboveTolerance, store, promoMedianStats, now);
+        assertThat(aboveOutcome.approved()).isFalse();
+        assertThat(aboveOutcome.rejectionReasons()).anyMatch(r -> r.startsWith("FAKE_DISCOUNT_DETECTED"));
+
+        // (c) Original inflado (>1.02x medianOriginal = 1020) com preco na mediana -> REJECTED
+        UnifiedOfferDto inflatedOriginal = buildOffer(
+                RetailerId.KABUM,
+                DataSourceMode.REAL,
+                new BigDecimal("700.00"),
+                new BigDecimal("1200.00"),
+                new BigDecimal("41.67"),
+                false,
+                BigDecimal.ZERO,
+                null,
+                new BigDecimal("4.8"),
+                true,
+                10,
+                true,
+                "https://www.kabum.com.br/produto/2003"
+        );
+        OfferQualityFilterEngine.EvaluationOutcome inflatedOutcome = engine.evaluate(inflatedOriginal, store, promoMedianStats, now);
+        assertThat(inflatedOutcome.approved()).isFalse();
+        assertThat(inflatedOutcome.rejectionReasons()).anyMatch(r -> r.startsWith("FAKE_DISCOUNT_DETECTED"));
+    }
+
+    @Test
     void deveAprovarShopeeCuradaSemDadosInventadosERejeitarExpiradaOuSemEstoqueOuSemPrecoOriginal() {
         UnifiedOfferDto curatedValid = new UnifiedOfferDto(
                 "shp-curated-1",
@@ -453,6 +526,56 @@ class OfferQualityFilterEngineTest {
         );
         assertThat(engine.evaluate(noOriginal, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now)
                 .rejectionReasons()).contains("INSUFFICIENT_DISCOUNT_OR_REFERENCE_PRICE");
+    }
+
+    @Test
+    void deveExigirImagemHttpsParaShopeeEPontuarVendedorPreferido() {
+        UnifiedOfferDto shopeeNoImg = new UnifiedOfferDto(
+                "shp-no-img", RetailerId.SHOPEE, "SHOPEE_CURATED_12_12", DataSourceMode.REAL,
+                "9988", null, null, "Fone 12.12 Sem Imagem",
+                "https://shopee.com.br/product/1/9988", "https://s.shopee.com.br/9988",
+                null,
+                new UnifiedOfferDto.Pricing("BRL", new BigDecimal("49.90"), new BigDecimal("99.90"),
+                        new BigDecimal("50.00"), new BigDecimal("50.05"), null, null, false, BigDecimal.ZERO),
+                null, new UnifiedOfferDto.Category(null, "audio-e-video"),
+                new UnifiedOfferDto.Rating(new BigDecimal("4.8"), 50, 100),
+                new UnifiedOfferDto.Seller("1", "Loja Preferida", false, "PREFERRED"),
+                null, new UnifiedOfferDto.Stock(true, 5),
+                new UnifiedOfferDto.Timestamps(now, now.plusSeconds(3600)), "hash-no-img"
+        );
+        var noImgOutcome = engine.evaluate(shopeeNoImg, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now);
+        assertThat(noImgOutcome.approved()).isFalse();
+        assertThat(noImgOutcome.rejectionReasons()).contains("MISSING_OR_INVALID_IMAGE_URL");
+
+        UnifiedOfferDto shopeeSsrfImg = new UnifiedOfferDto(
+                "shp-ssrf-img", shopeeNoImg.retailer(), shopeeNoImg.connectorSource(), shopeeNoImg.dataSourceMode(),
+                "9989", null, null, shopeeNoImg.title(), shopeeNoImg.urlOriginal(), shopeeNoImg.urlAffiliate(),
+                "https://169.254.169.254/img.jpg", shopeeNoImg.pricing(), shopeeNoImg.coupon(), shopeeNoImg.category(),
+                shopeeNoImg.rating(), shopeeNoImg.seller(), shopeeNoImg.shipping(), shopeeNoImg.stock(),
+                shopeeNoImg.timestamps(), "hash-ssrf-img"
+        );
+        assertThat(engine.evaluate(shopeeSsrfImg, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now)
+                .rejectionReasons()).contains("MISSING_OR_INVALID_IMAGE_URL");
+
+        UnifiedOfferDto shopeePreferred = new UnifiedOfferDto(
+                "shp-pref", shopeeNoImg.retailer(), shopeeNoImg.connectorSource(), shopeeNoImg.dataSourceMode(),
+                "9990", null, null, shopeeNoImg.title(), shopeeNoImg.urlOriginal(), shopeeNoImg.urlAffiliate(),
+                "https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3",
+                shopeeNoImg.pricing(), shopeeNoImg.coupon(), shopeeNoImg.category(),
+                shopeeNoImg.rating(), shopeeNoImg.seller(), shopeeNoImg.shipping(), shopeeNoImg.stock(),
+                shopeeNoImg.timestamps(), "hash-pref"
+        );
+        UnifiedOfferDto shopeeRegular = new UnifiedOfferDto(
+                "shp-reg", shopeeNoImg.retailer(), shopeeNoImg.connectorSource(), shopeeNoImg.dataSourceMode(),
+                "9991", null, null, shopeeNoImg.title(), shopeeNoImg.urlOriginal(), shopeeNoImg.urlAffiliate(),
+                shopeePreferred.imageUrl(), shopeeNoImg.pricing(), shopeeNoImg.coupon(), shopeeNoImg.category(),
+                shopeeNoImg.rating(), new UnifiedOfferDto.Seller("2", "Loja Comum", false, null),
+                shopeeNoImg.shipping(), shopeeNoImg.stock(), shopeeNoImg.timestamps(), "hash-reg"
+        );
+        var prefOutcome = engine.evaluate(shopeePreferred, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now);
+        var regOutcome = engine.evaluate(shopeeRegular, store, PriceStatisticsCalculator.PriceHistoryStats.empty(), now);
+        assertThat(prefOutcome.approved()).isTrue();
+        assertThat(prefOutcome.qualityScore()).isGreaterThan(regOutcome.qualityScore());
     }
 
     private UnifiedOfferDto buildOffer(

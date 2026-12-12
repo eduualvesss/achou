@@ -1479,5 +1479,63 @@ class RetailerConnectorsUnitTest {
         assertThat(offers.get(0).rating().soldCount()).isEqualTo(420);
         assertThat(offers.get(0).seller().isOfficialStore()).isTrue();
     }
+
+    @Test
+    void shopeeConnectorDeveNormalizarImagensEReconhecerCampanha1212EReputacaoPreferido() {
+        assertThat(ShopeeConnector.normalizeShopeeImageUrl("br-11134207-820l8-ms0du9lcw8p1d3"))
+                .isEqualTo("https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3");
+        assertThat(ShopeeConnector.normalizeShopeeImageUrl("/file/br-11134207-820l8-ms0du9lcw8p1d3_tn"))
+                .isEqualTo("https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3");
+        assertThat(ShopeeConnector.normalizeShopeeImageUrl("//down-br.img.susercontent.com/file/sg-11134201-7rffm-m4f5wo6pi7mjaa"))
+                .isEqualTo("https://down-br.img.susercontent.com/file/sg-11134201-7rffm-m4f5wo6pi7mjaa");
+        assertThat(ShopeeConnector.normalizeShopeeImageUrl("http://cf.shopee.com.br/file/br-11134207-7r98o-lv5t7hdbdzmle6_tn"))
+                .isEqualTo("https://down-br.img.susercontent.com/file/br-11134207-7r98o-lv5t7hdbdzmle6");
+        assertThat(ShopeeConnector.normalizeShopeeImageUrl("https://169.254.169.254/latest")).isNull();
+        assertThat(ShopeeConnector.normalizeShopeeImageUrl("https://evil.example.com/a.jpg")).isNull();
+
+        properties.getRetailers().getShopee().setEnabled(true);
+        properties.getRetailers().getShopee().setSandboxMode(false);
+        properties.getRetailers().getShopee().setAffiliateId("18334641346");
+        ShopeeConnector connector = new ShopeeConnector(
+                properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper);
+
+        Instant future = fixedClock.instant().plusSeconds(3600);
+        UnifiedOffer promo1212 = connector.buildCuratedOffer(new ShopeeAffiliateOfferRequest(
+                "https://shopee.com.br/product/1242044379/99887766",
+                null,
+                "99887766",
+                "Oferta 12.12 Shopee",
+                new BigDecimal("49.90"),
+                new BigDecimal("99.90"),
+                "http://cf.shopee.com.br/file/br-11134207-820l8-ms0du9lcw8p1d3_tn",
+                "tecnologia",
+                true,
+                5,
+                true,
+                BigDecimal.ZERO,
+                "SHOPEE_XPRESS",
+                "1242044379",
+                "Loja Preferida",
+                false,
+                new BigDecimal("4.9"),
+                250,
+                500,
+                fixedClock.instant(),
+                future,
+                "SHOPEE1212",
+                "Cupom 12.12",
+                new BigDecimal("10.00"),
+                "FIXED",
+                future,
+                false,
+                "12.12",
+                "PREFERRED"
+        ));
+
+        assertThat(promo1212.connectorSource()).isEqualTo("SHOPEE_CURATED_12_12");
+        assertThat(promo1212.imageUrl())
+                .isEqualTo("https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3");
+        assertThat(promo1212.seller().reputationLevel()).isEqualTo("PREFERRED");
+    }
 }
 

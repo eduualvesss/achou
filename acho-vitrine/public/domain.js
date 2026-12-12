@@ -8,6 +8,27 @@ export function safeLink(s){try{const u=new URL(s);return u.protocol==='https:'&
 export function validOffer(o){return o&&typeof o.id==='string'&&typeof o.title==='string'&&typeof o.store==='string'&&typeof o.category==='string'&&typeof o.type==='string'&&Number.isFinite(o.price)&&o.price>0&&Number.isFinite(o.originalPrice)&&o.originalPrice>=o.price&&risks.includes(o.risk)&&typeof o.riskReason==='string'&&Number.isFinite(o.heat)&&typeof o.updatedAt==='string'&&Number.isFinite(Date.parse(o.updatedAt))&&(o.expiresAt==null||Number.isFinite(Date.parse(o.expiresAt)))}
 const norm=s=>String(s??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
 const hasCoupon=o=>Boolean(o.couponCode)||(Number.isFinite(o.couponValue)&&o.couponValue>0);
+const SEARCH_STOPWORDS=new Set(['de','da','do','das','dos','para','pra','com','sem','e','a','o','em','no','na']);
+
+function stemSearchToken(token){
+  let candidate=token;
+  if(token.endsWith('oes')||token.endsWith('aes'))candidate=token.slice(0,-3);
+  else if(token.length>=4&&token.endsWith('s'))candidate=token.slice(0,-1);
+  return candidate.length>=3?candidate:token;
+}
+
+export function searchTokens(q){
+  const s=norm(q);
+  if(!s)return [];
+  const out=[];
+  for(const raw of s.split(/\s+/)){
+    const token=raw.replace(/[^a-z0-9]/g,'');
+    if(token.length<2||SEARCH_STOPWORDS.has(token))continue;
+    out.push(stemSearchToken(token));
+    if(out.length>=6)break;
+  }
+  return out;
+}
 
 export function normalizeStoreSearchTerm(raw){
   let s=norm(raw).replace(/\s+/g,' ');
@@ -33,7 +54,7 @@ function matchSearchToken(haystack,token){
 export function matchesSearchQuery(o,rawQuery){
   const qNorm=norm(rawQuery).replace(/\s+/g,' ');
   if(!qNorm)return true;
-  const haystack=norm(`${o.title} ${o.store} ${o.category} ${o.couponCode||''}`);
+  const haystack=norm(`${o.title} ${o.store} ${o.category} ${o.couponCode||''} ${o.campaignBadge||''}`);
   if(haystack.includes(qNorm))return true;
   const canonical=normalizeStoreSearchTerm(qNorm);
   if(canonical&&canonical!==qNorm&&haystack.includes(canonical))return true;
@@ -43,11 +64,34 @@ export function matchesSearchQuery(o,rawQuery){
   if(canonical==='mousepad'){
     if(haystack.includes('mousepad')||haystack.includes('mouse pad'))return true;
   }
-  const tokens=canonical.split(/\s+/).filter(Boolean);
+  const tokens=searchTokens(canonical);
+  if(!tokens.length)return true;
   if(tokens.length>1&&canonical==='smart tv'){
     return (/\bsmart\b/.test(haystack)&&/\btv\b/.test(haystack))||haystack.includes('smart tv')||haystack.includes('televisor');
   }
-  return tokens.every(t=>matchSearchToken(haystack,t));
+  return tokens.some(t=>matchSearchToken(haystack,t));
+}
+
+export function searchRelevance(o,rawQuery){
+  const qNorm=norm(rawQuery).replace(/\s+/g,' ');
+  if(!qNorm)return 0;
+  const titleNorm=norm(o.title);
+  const metaNorm=norm(`${o.store} ${o.category} ${o.couponCode||''} ${o.campaignBadge||''}`);
+  const canonical=normalizeStoreSearchTerm(qNorm);
+  const tokens=searchTokens(canonical);
+  let score=0;
+  if(canonical&&titleNorm.includes(canonical))score+=6;
+  let matched=0;
+  for(const t of tokens){
+    const wordRx=new RegExp(`\\b${t}\\b`);
+    if(wordRx.test(titleNorm)){score+=3;matched++;}
+    else if(matchSearchToken(titleNorm,t)){score+=2;matched++;}
+    else if(matchSearchToken(metaNorm,t)){score+=1;matched++;}
+  }
+  if(tokens.length>0&&matched===tokens.length)score+=5;
+  if(score===0&&matchesSearchQuery(o,rawQuery))score=1;
+  if(score>0&&o.campaignBadge==='12.12')score+=2;
+  return score;
 }
 
 export function filterOffers(items,f={},now=Date.now()){
@@ -74,20 +118,28 @@ export function filterOffers(items,f={},now=Date.now()){
     if(f.hot&&o.heat<80)return false;
     if(f.onlyFreeShipping&&!o.freeShipping)return false;
     if(f.onlyWithCoupon&&!hasCoupon(o))return false;
+    if(f.campaign&&o.campaignBadge!==f.campaign)return false;
     if(f.saved&&!f.saved.includes(o.id))return false;
     return true;
   });
   const sort=f.sort||'recent';
+  const campRank=o=>(o.campaignBadge==='12.12'?1:0);
   return result.sort((a,b)=>{
+    if(f.q&&(!f.sort||f.sort==='recent'||f.sort==='relevance'))return (searchRelevance(b,f.q)-searchRelevance(a,f.q))||(b.heat-a.heat)||(Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
     if(sort==='price'||sort==='price_asc')return (a.price-b.price)||(b.heat-a.heat);
     if(sort==='price_desc')return (b.price-a.price)||(b.heat-a.heat);
     if(sort==='discount')return (discount(b)-discount(a))||(b.heat-a.heat);
-    if(sort==='score'||sort==='heat'||sort==='destaque')return (b.heat-a.heat)||(Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
-    return (Date.parse(b.updatedAt)-Date.parse(a.updatedAt))||(b.heat-a.heat);
+    if(sort==='score'||sort==='heat'||sort==='destaque')return (campRank(b)-campRank(a))||(b.heat-a.heat)||(Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
+    return (campRank(b)-campRank(a))||(Date.parse(b.updatedAt)-Date.parse(a.updatedAt))||(b.heat-a.heat);
   });
 }
 
-export function safeImage(s){return typeof s==='string'&&/^\/images\/[a-z0-9-]+\.webp$/.test(s)?s:safeLink(s)}
+export function safeImage(s){
+  if(typeof s!=='string')return null;
+  if(/^\/images\/[a-z0-9-]+\.webp$/.test(s))return s;
+  if(/^\/api\/img-proxy\?url=[^#\s]+$/.test(s))return s;
+  return safeLink(s);
+}
 
 /* ── Mensagens atrativas e tempos ──────────────────────────────────────────
    Tudo aqui é derivado apenas dos dados recebidos (preço, desconto, tipo,

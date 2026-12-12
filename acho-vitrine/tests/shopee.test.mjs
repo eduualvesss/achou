@@ -112,8 +112,10 @@ test('shopee.mjs SiteStripe gera Universal Link an_redir, atalhos de cupons/ofer
   assert.equal(canonicalizeShopeeOriginUrl('https://shopee.com.br/opaanlp/1242044379/18699254225?__mobile__=1'), 'https://shopee.com.br/product/1242044379/18699254225');
 
   const shortcuts = shopeeSiteStripeShortcuts('18334641346', 'achovitrine');
-  assert.equal(shortcuts.length, 6);
+  assert.equal(shortcuts.length, 8);
   assert.ok(shortcuts.every(s => s.url.includes('affiliate_id=18334641346') && s.url.includes('sub_id=achovitrine')));
+  assert.ok(shortcuts.some(s => s.id === '1212' && s.url.includes('12-12')));
+  assert.ok(shortcuts.some(s => s.id === 'daily' && s.url.includes('ofertas-do-dia')));
   assert.ok(shortcuts.some(s => s.id === 'coupons' && s.url.includes('cupons-diarios')));
   assert.ok(shortcuts.some(s => s.id === 'deals' && s.url.includes('flash_sale')));
 

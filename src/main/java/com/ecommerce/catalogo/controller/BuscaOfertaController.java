@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -89,6 +90,13 @@ public class BuscaOfertaController {
             @Valid @RequestBody ShopeeAffiliateOfferRequest request
     ) {
         return ResponseEntity.ok(orchestrator.submitShopeeManualOffer(request));
+    }
+
+    @PostMapping("/shopee/manual/lote")
+    public ResponseEntity<Map<String, Object>> cadastrarLoteManualShopee(
+            @RequestBody List<@Valid ShopeeAffiliateOfferRequest> requests
+    ) {
+        return ResponseEntity.ok(orchestrator.submitShopeeManualBatch(requests));
     }
 
     @GetMapping("/{loja}/{idExterno}")

@@ -33,6 +33,8 @@ const DEFAULT_AMAZON_SHORTCUTS=[
 ];
 
 const DEFAULT_SHOPEE_SHORTCUTS=[
+  {id:'1212',label:'12.12 Shopee',path:'/api/shopee/go?shortcut=1212'},
+  {id:'daily',label:'Ofertas do Dia',path:'/api/shopee/go?shortcut=daily'},
   {id:'deals',label:'Ofertas Relâmpago',path:'/api/shopee/go?shortcut=deals'},
   {id:'coupons',label:'Cupons do Dia',path:'/api/shopee/go?shortcut=coupons'},
   {id:'official',label:'Shopee Oficial',path:'/api/shopee/go?shortcut=official'},
@@ -57,7 +59,7 @@ const QUICK_SEARCH_PRESETS=[
   {label:'Shopee',store:'Shopee'},
 ];
 
-const state={items:[],categories:new Set(),stores:new Set(),hot:false,onlyWithCoupon:false,onlyFreeShipping:false,savedOnly:false,pageSize:initialPageSize,limit:pageStep(initialPageSize),mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,searching:false,searchTerm:'',searchPages:new Map(),collection:null,lastCollectAt:0,amazon:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_AMAZON_SHORTCUTS},amazonTouched:false,shopee:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_SHOPEE_SHORTCUTS},shopeeTouched:false,deepLinkHandled:false,resolvedAmazonLinks:new Map(),resolvedShopeeLinks:new Map(),availableStores:['Amazon','Shopee']};
+const state={items:[],categories:new Set(),stores:new Set(),campaign1212:false,hot:false,onlyWithCoupon:false,onlyFreeShipping:false,savedOnly:false,pageSize:initialPageSize,limit:pageStep(initialPageSize),mode:'demo',loaded:false,fresh:new Set(),pending:null,snapshot:'',collecting:false,searching:false,searchTerm:'',searchPages:new Map(),collection:null,lastCollectAt:0,amazon:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_AMAZON_SHORTCUTS},amazonTouched:false,shopee:{enabled:true,shareEnabled:true,shortcuts:DEFAULT_SHOPEE_SHORTCUTS},shopeeTouched:false,deepLinkHandled:false,resolvedAmazonLinks:new Map(),resolvedShopeeLinks:new Map(),availableStores:['Amazon','Shopee']};
 const OFFERS_CACHE_KEY='acho:offers_cache_v2';
 const OFFERS_CACHE_MAX_AGE_MS=1800_000;
 function readCachedOffers(){
@@ -152,24 +154,43 @@ function vtName(id){if(!vtNames.has(id))vtNames.set(id,'offer-'+(vtNames.size+1)
 function plural(n,one,many){return n+' '+(n===1?one:many)}
 
 /* ── Blocos visuais de uma oferta ────────────────────────────────────────── */
+function isShopeeImgUrl(raw){
+  try{
+    const h=new URL(raw).hostname.toLowerCase();
+    return h==='susercontent.com'||h.endsWith('.susercontent.com')||h==='cf.shopee.com.br'||h==='cf.shopee.sg';
+  }catch{return false}
+}
 function media(o,cls,priority=false){
   const box=el('div',cls+' '+tint(o.category));
-  box.append(drawing(o));
+  box.append(drawing(o),el('span','placeholder-label','Imagem indisponível · '+o.store));
   const src=safeImage(o.imageUrl);
   if(src){
     box.classList.add('is-loading');
     // Fotos locais já vêm enquadradas (quadradas, fundo creme): preenchem a área.
     // Imagens externas (geralmente fundo branco) ficam inteiras e se fundem ao fundo do card.
-    const img=el('img',src.startsWith('/images/')?'cover':'');img.alt=o.title;img.loading=priority?'eager':'lazy';img.decoding='async';
+    const img=el('img',src.startsWith('/images/')?'cover':'');img.alt=o.title;img.loading=priority?'eager':'lazy';img.decoding='async';img.referrerPolicy='no-referrer';
     if(priority)img.fetchPriority='high';
-    img.addEventListener('load',()=>{box.classList.remove('is-loading');box.classList.add('has-img')},{once:true});
-    img.addEventListener('error',()=>{img.remove();box.classList.remove('is-loading')},{once:true});
+    const markLoaded=()=>{box.classList.remove('is-loading','is-placeholder');box.classList.add('has-img')};
+    const markPlaceholder=()=>{img.remove();box.classList.remove('is-loading','has-img');box.classList.add('is-placeholder')};
+    img.addEventListener('load',markLoaded,{once:true});
+    img.addEventListener('error',()=>{
+      if(!img.dataset.proxied&&isShopeeImgUrl(src)){
+        img.dataset.proxied='1';
+        img.src='/api/img-proxy?url='+encodeURIComponent(src);
+        return;
+      }
+      markPlaceholder();
+    });
     img.src=src;box.append(img);
+    if(img.complete){if(img.naturalWidth>0)markLoaded();else img.dispatchEvent(new Event('error'))}
+  }else{
+    box.classList.add('is-placeholder');
   }
   return box;
 }
 function badges(o){
   const wrap=el('div','badges');const d=discount(o);
+  if(o.campaignBadge==='12.12'){const b=el('span','badge badge-campaign');b.append(icon('bolt'),el('span','','12.12'));wrap.append(b)}
   if(d>0)wrap.append(el('span','badge badge-off','−'+d+'%'));
   const badgeKind=o.freshnessBadge||(state.fresh.has(o.id)?'NOVO':null);
   if(badgeKind==='NOVO'){const b=el('span','badge badge-new');b.append(icon('sparkle'),el('span','','NOVO'));wrap.append(b)}
@@ -228,7 +249,7 @@ function cardCouponChip(o){
 
 function buildCard(o,index=99){
   const p=pitch(o);
-  const card=el('article','offer');card.dataset.id=o.id;card.style.viewTransitionName=vtName(o.id);
+  const card=el('article','offer'+(o.campaignBadge==='12.12'?' offer-campaign':''));card.dataset.id=o.id;card.style.viewTransitionName=vtName(o.id);
   const visual=media(o,'visual',index<4);
   visual.append(badges(o),heartButton(o));
   if(o.heat>=80){const hot=el('span','hot');hot.append(icon('flame'),el('span','','Quente'));visual.append(hot)}
@@ -424,6 +445,7 @@ function currentFilters(){
     risk:$('risk').value,
     minDiscount:Number($('discount').value),
     sort:$('sort').value,
+    campaign:state.campaign1212?'12.12':'',
     hot:state.hot,
     onlyWithCoupon:state.onlyWithCoupon,
     onlyFreeShipping:state.onlyFreeShipping,
@@ -452,6 +474,7 @@ function renderStoreChips(stores){
     return b;
   }));
 }
+function setCampaign1212(v){state.campaign1212=v;$('campaign1212')?.setAttribute('aria-pressed',String(v))}
 function setHot(v){state.hot=v;$('hot').setAttribute('aria-pressed',String(v))}
 function setOnlyWithCoupon(v){state.onlyWithCoupon=v;$('onlyWithCoupon')?.setAttribute('aria-pressed',String(v))}
 function setOnlyFreeShipping(v){state.onlyFreeShipping=v;$('onlyFreeShipping')?.setAttribute('aria-pressed',String(v))}
@@ -460,7 +483,7 @@ function paintRange(){const r=$('discount');r.style.setProperty('--p',(r.value/r
 function update(opts){state.limit=pageStep();render(opts)}
 function reset(){
   state.categories.clear();state.stores.clear();
-  setHot(false);setOnlyWithCoupon(false);setOnlyFreeShipping(false);setSavedOnly(false);
+  setCampaign1212(false);setHot(false);setOnlyWithCoupon(false);setOnlyFreeShipping(false);setSavedOnly(false);
   for(const id of ['q','type','risk'])$(id).value='';
   if($('minPrice'))$('minPrice').value='';
   if($('maxPrice'))$('maxPrice').value='';
@@ -480,6 +503,7 @@ function activeFilters(f){
   if(f.type)add(f.type,()=>{$('type').value=''});
   if(f.risk)add(riskLabels[f.risk],()=>{$('risk').value=''});
   if(f.minDiscount>0)add(`≥ ${f.minDiscount}% off`,()=>{$('discount').value=0;paintRange()});
+  if(state.campaign1212)add('12.12 Shopee',()=>setCampaign1212(false));
   if(state.onlyWithCoupon)add('Com cupom',()=>setOnlyWithCoupon(false));
   if(state.onlyFreeShipping)add('Frete grátis',()=>setOnlyFreeShipping(false));
   if(state.savedOnly)add('Salvos',()=>setSavedOnly(false));
@@ -489,7 +513,7 @@ function activeFilters(f){
     b.addEventListener('click',()=>{clear();update({transition:true})});
     return b;
   }));
-  const n=pills.length+(state.hot?1:0);
+  const n=pills.length+(state.hot?1:0)+(state.campaign1212?1:0);
   $('filtersToggle').querySelector('span').textContent=n?`Filtros (${n})`:'Mostrar';
 }
 
@@ -1214,6 +1238,7 @@ for(const id of ['minPrice','maxPrice'])$(id)?.addEventListener('input',()=>{cle
 $('discount').addEventListener('input',()=>{paintRange();clearTimeout(rangeTimer);rangeTimer=setTimeout(()=>update(),120)});
 $('clear').addEventListener('click',reset);
 $('refreshNow')?.addEventListener('click',()=>triggerRealtimeCollection({force:true,manual:true}));
+$('campaign1212')?.addEventListener('click',()=>{setCampaign1212(!state.campaign1212);update({transition:true})});
 $('hot').addEventListener('click',()=>{setHot(!state.hot);update({transition:true})});
 $('onlyWithCoupon')?.addEventListener('click',()=>{setOnlyWithCoupon(!state.onlyWithCoupon);update({transition:true})});
 $('onlyFreeShipping')?.addEventListener('click',()=>{setOnlyFreeShipping(!state.onlyFreeShipping);update({transition:true})});

@@ -61,6 +61,7 @@ test('cupom, frete grátis, faixa de preço e multi-select', () => {
 test('imagens locais e externas seguras', () => {
   assert.equal(safeImage('/images/watch.webp'), '/images/watch.webp');
   assert.equal(safeImage('/images/../secret.webp'), null);
+  assert.equal(safeImage('/api/img-proxy?url=https%3A%2F%2Fdown-br.img.susercontent.com%2Ffile%2Fabc'), '/api/img-proxy?url=https%3A%2F%2Fdown-br.img.susercontent.com%2Ffile%2Fabc');
   assert.equal(safeImage('javascript:alert(1)'), null);
   assert.equal(safeImage('https://example.com/a.webp'), 'https://example.com/a.webp');
 });
@@ -120,8 +121,25 @@ test('busca inteligente por produtos: airfyers, mousepad, tv e multi-token', () 
 
   assert.deepEqual(filterOffers(catalog, {q: 'airfyers'}).map(o => o.id), ['af-1']);
   assert.deepEqual(filterOffers(catalog, {q: 'mousepad'}).map(o => o.id), ['mp-1']);
-  assert.deepEqual(filterOffers(catalog, {q: 'mouse logitech'}).map(o => o.id), ['ms-1']);
+  assert.deepEqual(filterOffers(catalog, {q: 'mouse logitech'}).map(o => o.id), ['ms-1', 'mp-1']);
   assert.deepEqual(filterOffers(catalog, {q: 'tv'}).map(o => o.id), ['tv-1']);
+
+  const searchCatalog = [
+    {...base, id: 'tenis-1', title: 'Tenis Corrida Masculino Leve', category: 'Esporte e lazer', heat: 70},
+    {...base, id: 'fone-only', title: 'Fone de Ouvido Com Fio P2', category: 'Áudio e vídeo', heat: 95},
+    {...base, id: 'fone-bt', title: 'Fone Bluetooth JBL Tune 520BT', category: 'Áudio e vídeo', heat: 80},
+  ];
+  assert.deepEqual(filterOffers(searchCatalog, {q: 'Tênis'}).map(o => o.id), ['tenis-1']);
+  assert.deepEqual(filterOffers(searchCatalog, {q: 'fones'}).map(o => o.id), ['fone-only', 'fone-bt']);
+  assert.deepEqual(filterOffers(searchCatalog, {q: 'fone bluetooth'}).map(o => o.id), ['fone-bt', 'fone-only']);
+
+  const campCatalog = [
+    {...base, id: 'reg-1', title: 'Fone Bluetooth Comum', category: 'Áudio e vídeo', heat: 95, updatedAt: new Date(Date.now() + 60000).toISOString()},
+    {...base, id: 'shp-12', store: 'Shopee', title: 'Fone Bluetooth', category: 'Áudio e vídeo', heat: 80, campaignBadge: '12.12'},
+  ];
+  assert.deepEqual(filterOffers(campCatalog, {sort: 'recent'}).map(o => o.id), ['shp-12', 'reg-1']);
+  assert.deepEqual(filterOffers(campCatalog, {campaign: '12.12'}).map(o => o.id), ['shp-12']);
+  assert.deepEqual(filterOffers(campCatalog, {q: 'fone bluetooth'}).map(o => o.id), ['shp-12', 'reg-1']);
 });
 
 test('public/domain.js não expõe ID Shopee e helpers SiteStripe Shopee ficam no servidor', () => {

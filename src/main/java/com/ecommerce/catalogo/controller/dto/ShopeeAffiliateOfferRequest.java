@@ -87,6 +87,49 @@ public record ShopeeAffiliateOfferRequest(
 
         Instant couponValidUntil,
 
-        Boolean sendToFilter
+        Boolean sendToFilter,
+
+        @Size(max = 40, message = "campaignTag deve ter no máximo 40 caracteres")
+        String campaignTag,
+
+        @Size(max = 40, message = "sellerReputation deve ter no máximo 40 caracteres")
+        String sellerReputation
 ) {
+    public ShopeeAffiliateOfferRequest(
+            String productUrl,
+            String affiliateUrl,
+            String externalId,
+            String title,
+            BigDecimal currentPrice,
+            BigDecimal originalPrice,
+            String imageUrl,
+            String category,
+            Boolean inStock,
+            Integer availableQuantity,
+            Boolean freeShipping,
+            BigDecimal minShippingCost,
+            String fulfillmentType,
+            String sellerId,
+            String sellerName,
+            Boolean officialStore,
+            BigDecimal rating,
+            Integer reviewsCount,
+            Integer soldCount,
+            Instant collectedAt,
+            Instant expiresAt,
+            String couponCode,
+            String couponDescription,
+            BigDecimal couponDiscountValue,
+            String couponDiscountType,
+            Instant couponValidUntil,
+            Boolean sendToFilter
+    ) {
+        this(
+                productUrl, affiliateUrl, externalId, title, currentPrice, originalPrice, imageUrl, category,
+                inStock, availableQuantity, freeShipping, minShippingCost, fulfillmentType,
+                sellerId, sellerName, officialStore, rating, reviewsCount, soldCount,
+                collectedAt, expiresAt, couponCode, couponDescription, couponDiscountValue,
+                couponDiscountType, couponValidUntil, sendToFilter, null, null
+        );
+    }
 }

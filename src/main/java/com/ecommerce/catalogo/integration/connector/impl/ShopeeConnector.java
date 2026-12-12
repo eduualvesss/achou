@@ -58,10 +58,16 @@ public class ShopeeConnector extends AbstractRetailerConnector {
     );
     private static final int MAX_SHORT_LINK_CACHE_ENTRIES = 5_000;
     private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
+    private static final Pattern SHOPEE_IMAGE_HASH_PATTERN = Pattern.compile(
+            "^(?:[a-z]{2}-\\d+-[a-z0-9_-]+|[0-9a-f]{32})(?:_tn)?$",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final String SHOPEE_IMG_CDN_PREFIX = "https://down-br.img.susercontent.com/file/";
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final Map<String, String> shortLinkCache = new ConcurrentHashMap<>();
+    private final Map<String, ShopeeAffiliateOfferRequest> runtimeCuratedOffers = new ConcurrentHashMap<>();
     private volatile List<ShopeeAffiliateOfferRequest> cachedCuratedCatalog;
 
     public ShopeeConnector(
@@ -236,6 +242,47 @@ public class ShopeeConnector extends AbstractRetailerConnector {
         }
     }
 
+    public static String normalizeShopeeImageUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return null;
+        }
+        String trimmed = rawUrl.trim();
+        String candidate = null;
+        if (SHOPEE_IMAGE_HASH_PATTERN.matcher(trimmed).matches()) {
+            candidate = SHOPEE_IMG_CDN_PREFIX + stripThumbnailSuffix(trimmed);
+        } else if (trimmed.startsWith("/file/") || trimmed.startsWith("file/")) {
+            String rest = trimmed.startsWith("/") ? trimmed.substring("/file/".length()) : trimmed.substring("file/".length());
+            if (!rest.isBlank() && !rest.contains("..") && !rest.contains("://")) {
+                candidate = SHOPEE_IMG_CDN_PREFIX + stripThumbnailSuffix(rest);
+            }
+        } else {
+            if (trimmed.startsWith("//")) {
+                candidate = "https:" + trimmed;
+            } else if (trimmed.regionMatches(true, 0, "http://", 0, 7)) {
+                candidate = "https://" + trimmed.substring(7);
+            } else {
+                candidate = trimmed;
+            }
+            try {
+                URI uri = URI.create(candidate);
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+                String path = uri.getPath() != null ? uri.getPath() : "";
+                if (("cf.shopee.com.br".equals(host) || "cf.shopee.sg".equals(host))
+                        && path.startsWith("/file/") && path.length() > "/file/".length()) {
+                    String filePart = stripThumbnailSuffix(path.substring("/file/".length()));
+                    candidate = SHOPEE_IMG_CDN_PREFIX + filePart;
+                }
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+        return isValidShopeeImageUrl(candidate) ? candidate : null;
+    }
+
+    private static String stripThumbnailSuffix(String filePart) {
+        return filePart.endsWith("_tn") ? filePart.substring(0, filePart.length() - 3) : filePart;
+    }
+
     public static boolean isValidShopeeImageUrl(String rawUrl) {
         if (rawUrl == null || rawUrl.isBlank()) {
             return false;
@@ -390,6 +437,40 @@ public class ShopeeConnector extends AbstractRetailerConnector {
         return wrapWithSiteStripeIfConfigured("https://shopee.com.br/m/shopee-oficial");
     }
 
+    public String buildSiteStripe1212Url() {
+        return wrapWithSiteStripeIfConfigured("https://shopee.com.br/m/12-12");
+    }
+
+    public String buildSiteStripeDailyDealsUrl() {
+        return wrapWithSiteStripeIfConfigured("https://shopee.com.br/m/ofertas-do-dia");
+    }
+
+    public void registerRuntimeOffers(List<ShopeeAffiliateOfferRequest> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        for (ShopeeAffiliateOfferRequest item : items) {
+            if (item == null) {
+                continue;
+            }
+            String key = resolveOfferKey(item);
+            if (key != null) {
+                runtimeCuratedOffers.put(key, item);
+            }
+        }
+    }
+
+    private String resolveOfferKey(ShopeeAffiliateOfferRequest item) {
+        if (notBlank(item.externalId())) {
+            return item.externalId().trim();
+        }
+        if (notBlank(item.productUrl())) {
+            return extractItemId(item.productUrl())
+                    .orElseGet(() -> "SHP-" + CryptoSigningUtils.sha256HexLower(item.productUrl().trim()).substring(0, 10));
+        }
+        return null;
+    }
+
     public Optional<UnifiedOffer> enforceAffiliateUrl(UnifiedOffer offer) {
         if (offer == null || offer.retailer() != RetailerId.SHOPEE) {
             return Optional.ofNullable(offer);
@@ -469,7 +550,7 @@ public class ShopeeConnector extends AbstractRetailerConnector {
         String cleanId = externalId.replace("SANDBOX-", "").trim();
         if (!hasOpenApiCredentials()) {
             Instant now = clock.instant();
-            return loadCuratedCatalog().stream()
+            return mergeRuntimeAndCuratedCatalog().stream()
                     .filter(item -> isActiveCuratedItem(item, now))
                     .filter(item -> matchesExternalId(item, cleanId))
                     .map(this::safeBuildCuratedOffer)
@@ -504,12 +585,12 @@ public class ShopeeConnector extends AbstractRetailerConnector {
         if (!isCuratedCatalogEnabled()) {
             return List.of();
         }
-        int limit = Math.max(1, Math.min(50, criteria.limit()));
+        int limit = Math.max(1, Math.min(200, criteria.limit()));
         String normalizedQuery = normalizeSearchQuery(criteria.keyword());
         Instant now = clock.instant();
 
         List<UnifiedOffer> results = new ArrayList<>();
-        for (ShopeeAffiliateOfferRequest item : loadCuratedCatalog()) {
+        for (ShopeeAffiliateOfferRequest item : mergeRuntimeAndCuratedCatalog()) {
             if (!isActiveCuratedItem(item, now)) {
                 continue;
             }
@@ -522,6 +603,27 @@ public class ShopeeConnector extends AbstractRetailerConnector {
             }
         }
         return results;
+    }
+
+    private List<ShopeeAffiliateOfferRequest> mergeRuntimeAndCuratedCatalog() {
+        List<ShopeeAffiliateOfferRequest> baseCatalog = loadCuratedCatalog();
+        if (runtimeCuratedOffers.isEmpty()) {
+            return baseCatalog;
+        }
+        Map<String, ShopeeAffiliateOfferRequest> merged = new LinkedHashMap<>();
+        for (ShopeeAffiliateOfferRequest item : runtimeCuratedOffers.values()) {
+            String key = resolveOfferKey(item);
+            if (key != null) {
+                merged.put(key, item);
+            }
+        }
+        for (ShopeeAffiliateOfferRequest item : baseCatalog) {
+            String key = resolveOfferKey(item);
+            if (key != null) {
+                merged.putIfAbsent(key, item);
+            }
+        }
+        return new ArrayList<>(merged.values());
     }
 
     protected List<ShopeeAffiliateOfferRequest> loadCuratedCatalog() {
@@ -604,10 +706,10 @@ public class ShopeeConnector extends AbstractRetailerConnector {
         }
         String cleanImageUrl = null;
         if (notBlank(req.imageUrl())) {
-            if (!isValidShopeeImageUrl(req.imageUrl())) {
+            cleanImageUrl = normalizeShopeeImageUrl(req.imageUrl());
+            if (cleanImageUrl == null) {
                 throw new RegraDeNegocioException("imageUrl deve usar HTTPS em domínio oficial de mídia Shopee");
             }
-            cleanImageUrl = req.imageUrl().trim();
         }
 
         String externalId = notBlank(req.externalId())
@@ -641,16 +743,19 @@ public class ShopeeConnector extends AbstractRetailerConnector {
                 : null;
 
         UnifiedOffer.Seller seller = null;
-        if (notBlank(req.sellerId()) || notBlank(req.sellerName()) || req.officialStore() != null) {
+        if (notBlank(req.sellerId()) || notBlank(req.sellerName()) || req.officialStore() != null || notBlank(req.sellerReputation())) {
             boolean official = Boolean.TRUE.equals(req.officialStore());
             String sellerId = notBlank(req.sellerId())
                     ? req.sellerId().trim()
                     : extractShopId(productUrl).orElse(null);
+            String reputation = notBlank(req.sellerReputation())
+                    ? req.sellerReputation().trim().toUpperCase(Locale.ROOT)
+                    : (official ? "OFFICIAL_MALL" : null);
             seller = new UnifiedOffer.Seller(
                     sellerId,
                     notBlank(req.sellerName()) ? req.sellerName().trim() : null,
                     official,
-                    official ? "OFFICIAL_MALL" : null
+                    reputation
             );
         }
 
@@ -682,10 +787,12 @@ public class ShopeeConnector extends AbstractRetailerConnector {
                 stock != null && stock.inStock()
         );
 
+        String connectorSource = isCampaign1212Tag(req.campaignTag()) ? "SHOPEE_CURATED_12_12" : "SHOPEE_CURATED";
+
         return new UnifiedOffer(
                 UUID.randomUUID().toString(),
                 RetailerId.SHOPEE,
-                "SHOPEE_CURATED",
+                connectorSource,
                 DataSourceMode.REAL,
                 externalId,
                 null,
@@ -752,7 +859,11 @@ public class ShopeeConnector extends AbstractRetailerConnector {
             }
         }
 
-        String imageUrl = sanitizeExternalUrl(rawItem.path("imageUrl").asText(null));
+        String rawImg = rawItem.path("imageUrl").asText(null);
+        String imageUrl = normalizeShopeeImageUrl(rawImg);
+        if (imageUrl == null) {
+            imageUrl = sanitizeExternalUrl(rawImg);
+        }
         UnifiedOffer.Pricing pricing = currentPrice != null && currentPrice.signum() > 0
                 ? buildVerifiedBrlPricing(currentPrice, verifiedOriginal)
                 : null;
@@ -980,6 +1091,14 @@ public class ShopeeConnector extends AbstractRetailerConnector {
                 .replaceAll("\\bmouse\\s*pads?\\b", "mousepad")
                 .replaceAll("\\btvs\\b", "smart tv")
                 .trim();
+    }
+
+    private static boolean isCampaign1212Tag(String tag) {
+        if (!notBlank(tag)) {
+            return false;
+        }
+        String norm = tag.trim().toLowerCase(Locale.ROOT);
+        return norm.contains("12.12") || norm.contains("12_12") || norm.contains("1212");
     }
 
     private static boolean matchesCuratedItem(ShopeeAffiliateOfferRequest item, String normalizedQuery) {

@@ -240,9 +240,15 @@ input[type=range]:active::-moz-range-thumb{transform:scale(1.2)}
 .offer:hover .visual.has-img img{transform:scale(1.06) rotate(-1deg)}
 .visual .fallback{width:38%;height:auto;fill:none;stroke:var(--plum);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;opacity:.8;transition:opacity .3s}
 .visual.has-img .fallback,.visual.is-loading .fallback{opacity:0}
+.visual.is-placeholder .fallback{opacity:.55}
+.placeholder-label{display:none;position:absolute;left:12px;right:12px;bottom:10px;text-align:center;font-size:11.5px;font-weight:700;color:var(--plum);background:rgb(255 255 255/.8);border-radius:999px;padding:3px 10px;width:fit-content;margin:0 auto;max-width:calc(100% - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.visual.is-placeholder .placeholder-label{display:block}
 .visual.is-loading::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgb(255 255 255/.7) 50%,transparent 70%);background-size:220% 100%;animation:shimmer 1.3s linear infinite}
 .badges{position:absolute;left:12px;top:12px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;z-index:1}
 .badge{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:5px 11px;font-size:13px;font-weight:850;letter-spacing:-.01em;box-shadow:0 4px 12px -4px rgb(31 19 36/.25)}
+.badge-campaign{background:#ee4d2d;color:#fff;font-size:12px;letter-spacing:.02em;animation:pop-in .5s .2s var(--spring) backwards}
+.badge-campaign .ico{font-size:13px;fill:currentColor;stroke:none}
+.offer-campaign{border-color:#ee4d2d;box-shadow:0 8px 22px -12px rgb(238 77 45/.45)}
 .badge-off{background:var(--lime);color:var(--plum-700)}
 .badge-new{background:var(--plum);color:var(--lime);font-size:12px;animation:pop-in .5s .3s var(--spring) backwards}
 .badge-new .ico{font-size:13px;fill:currentColor;stroke:none}
@@ -264,6 +270,10 @@ input[type=range]:active::-moz-range-thumb{transform:scale(1.2)}
 .chip-toggle{padding-right:16px}
 .chip-toggle .ico{color:var(--plum)}
 .chip-toggle[aria-pressed=true] .ico{color:var(--plum-700)}
+.chip-campaign{padding-right:16px;border-color:#f5b7aa;color:#c93518;background:#fff4f1}
+.chip-campaign .ico{color:#ee4d2d;fill:currentColor;stroke:none}
+.chip-campaign[aria-pressed=true]{background:#ee4d2d;border-color:#ee4d2d;color:#fff}
+.chip-campaign[aria-pressed=true] .ico{color:#fff}
 .chip-search-live{padding-right:16px;background:var(--plum-50);border-color:var(--plum);color:var(--plum)}
 .chip-search-live:hover{background:var(--plum);color:var(--lime)}
 .chip-search-live.is-busy{opacity:.72;cursor:wait}

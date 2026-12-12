@@ -69,6 +69,7 @@ public class FilterProperties {
         private int minStock = 3;
         private int minReviewsWithoutHistory = 5;
         private BigDecimal minEffectivePriceBrl = new BigDecimal("5.00");
+        private BigDecimal historyPriceTolerancePct = new BigDecimal("2.00");
         private long defaultExpirationHours = 6L;
         private long historyDedupMinutes = 30L;
 
@@ -134,6 +135,14 @@ public class FilterProperties {
 
         public void setMinEffectivePriceBrl(BigDecimal minEffectivePriceBrl) {
             this.minEffectivePriceBrl = minEffectivePriceBrl;
+        }
+
+        public BigDecimal getHistoryPriceTolerancePct() {
+            return historyPriceTolerancePct;
+        }
+
+        public void setHistoryPriceTolerancePct(BigDecimal historyPriceTolerancePct) {
+            this.historyPriceTolerancePct = historyPriceTolerancePct;
         }
 
         public long getDefaultExpirationHours() {

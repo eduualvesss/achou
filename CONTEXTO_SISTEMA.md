@@ -72,7 +72,8 @@ Dividida em **dois domínios** no mesmo serviço:
    - **Regras de Coleta, Deduplicação e Guard Amazon SiteStripe:**
      - `BuscaOfertaController` usa `limite` padrão `50` (máx. `100`) e `OfferSearchOrchestratorService` despacha até `500` ofertas em `forceRefresh` (com chunking seguro ≤ 200 por requisição HTTP em `FilterServiceClient`).
      - `OfferDeduplicator` deduplica intra-loja por `(retailer, externalId, sha256(urlAffiliate))` e cross-store apenas por EAN/GTIN verificado (`EAN-...`), nunca descartando ofertas legítimas com mesmo título e `externalId` distinto.
-     - **Amazon SiteStripe & Busca Pública (`AmazonConnector` + `amazon-sitestripe-catalog.json`):** catálogo curado com 50 ofertas reais verificadas + busca pública controlada em `amazon.com.br/s?k=...` (gzip, 4s timeout, abort imediato em CAPTCHA/anti-bot), sempre com `RETAILER_AMAZON_PARTNER_TAG` validada por `FilterServiceClient`; em `forceRefresh=true`, `OfferSearchOrchestratorService` intercala ofertas por loja em *round-robin* até o teto de `500` itens.
+     - **Amazon SiteStripe & Busca Pública (`AmazonConnector` + `amazon-sitestripe-catalog.json`):** catálogo curado com 50 ofertas reais verificadas + busca pública controlada em `amazon.com.br/s?k=...` (gzip, 4s timeout, abort imediato em CAPTCHA/anti-bot), sempre com `RETAILER_AMAZON_PARTNER_TAG` validada por `FilterServiceClient`; em `forceRefresh=true`, `OfferSearchOrchestratorService` intercala ofertas por loja em *round-robin* até o teto de `500` itens (com peso configurável para Shopee via `RETAILER_SHOPEE_ROUND_ROBIN_WEIGHT`, padrão `3`).
+     - **Shopee SiteStripe, Imagens & Lote 12.12 (`ShopeeConnector` + `scripts/shopee-import.mjs`):** sem Open API, usa catálogo curado (`shopee-affiliate-catalog.json`) + ofertas em memória recebidas via `POST /ofertas/shopee/manual` e `POST /ofertas/shopee/manual/lote` (máx. 100 itens por lote, com validação de imagem/estoque/desconto 10–90% e tag `12.12` → `SHOPEE_CURATED_12_12`); `normalizeShopeeImageUrl` converte hashes/URLs relativas/`cf.shopee.*` para `https://down-br.img.susercontent.com/file/...` e bloqueia SSRF.
      - **Invariante Amazon SiteStripe:** `FilterServiceClient` aplica guard obrigatório antes do envio à `api-filtros` — toda oferta `AMAZON` precisa ter `urlAffiliate` válida com a tag configurada em `RETAILER_AMAZON_PARTNER_TAG`; quando inválida, reconstrói via `AmazonConnector` ou exclui do lote logando `X-Correlation-Id`.
      - **Cupons Amazon:** extraídos via Creators API (`Offers.Listings.Promotions`), parsing controlado do HTML no `fetchLiveSnapshot` (abortando em CAPTCHA/anti-bot, fallback `null`) ou payload SiteStripe manual.
      - `GET /ofertas/busca` — Busca agregada (opcionalmente envia para filtro com `enviarParaFiltro=true`).
@@ -93,17 +94,18 @@ Serviço responsável por receber ofertas normalizadas (`UnifiedOfferDto`), vali
    - **Segurança da URL de Afiliado (anti-SSRF):** `isValidAffiliateUrl` aceita apenas `http`/`https` sem `userInfo` e bloqueia `localhost`, `.local`, `.internal`, `.localdomain`, `metadata.google.internal` e IPs privados/loopback/link-local/multicast/CGNAT (`MISSING_OR_INVALID_AFFILIATE_URL`).
    - **Cortes Mínimos Configuráveis (`FilterProperties`):**
      - Preço válido e custo efetivo mínimo (`minEffectivePriceBrl`, padrão `R$ 5,00`).
-     - Estoque (`inStock == true` e `availableQuantity >= minStock`, padrão `3`).
-     - Avaliação mínima do produto (`averageStars >= minRating`, padrão `4.2`) e bloqueio de reputações ruins (`RED`, `ORANGE`, `LOW`, `BAD`, `SUSPENDED`, `BLOCKED`).
+     - Estoque (`inStock == true` e `availableQuantity >= minStock`, padrão env `FILTER_MIN_STOCK: 1`, fallback Java `3`).
+     - Avaliação mínima do produto (`averageStars >= minRating`, padrão env `FILTER_MIN_RATING: 4.0`, fallback Java `4.2`) e bloqueio de reputações ruins (`RED`, `ORANGE`, `LOW`, `BAD`, `SUSPENDED`, `BLOCKED`).
+     - Para `SHOPEE`, exige `imageUrl` HTTPS válida e não-SSRF (`MISSING_OR_INVALID_IMAGE_URL`).
      - Desconto anunciado acima de `maxAnnouncedDiscountPct` (`90%`) é sinalizado como suspeito (`SUSPECTED_FAKE_DISCOUNT_ABOVE_90PCT`).
    - **Regra "Metade do Dobro" & Custo Efetivo BRL:**
      - `computeEffectiveCostBrl`: `currentPrice + estimatedImportTax + minShippingCost (se não for frete grátis) - cupom válido`.
-     - **Com histórico de 30 dias (`historico_preco_oferta`):** compara o custo efetivo atual contra a **mediana de 30 dias**. Exige desconto real ≥ `minRealDiscountPct` (padrão `15%`, ou `descontoMinimoOverride` da loja). Há exceção controlada quando o custo efetivo melhorou frente à mediana, o `originalPrice` não está inflado (≤ 1,02x a mediana dos originais) e o desconto vs. original atinge o mínimo. Caso contrário, rejeita com `FAKE_DISCOUNT_DETECTED`.
-     - **Sem histórico (*cold-start*):** exige mínimo de avaliações (`minReviewsWithoutHistory=5`, dispensado se `isOfficialStore=true`) e desconto efetivo sobre `originalPrice` ≥ `coldStartMinDiscountPct` (`15%`). Mantém `realDiscountVerified=false` até haver mediana de 30 dias.
+     - **Com histórico de 30 dias (`historico_preco_oferta`):** compara o custo efetivo atual contra a **mediana de 30 dias**. Exige desconto real ≥ `minRealDiscountPct` (padrão env `FILTER_MIN_REAL_DISCOUNT_PCT: 10%`, fallback Java `15%`, ou `descontoMinimoOverride` da loja). Há exceção controlada quando o custo efetivo não ultrapassa a mediana com tolerância (`FILTER_HISTORY_PRICE_TOLERANCE_PCT`, padrão `2.0%`), o `originalPrice` não está inflado (≤ 1,02x a mediana dos originais) e o desconto vs. original atinge o mínimo (`realDiscountVerified=true` só se `< mediana`). Caso contrário, rejeita com `FAKE_DISCOUNT_DETECTED`.
+     - **Sem histórico (*cold-start*):** exige mínimo de avaliações (`FILTER_MIN_REVIEWS_NO_HISTORY: 3`, fallback Java `5`, dispensado se `isOfficialStore=true`) e desconto efetivo sobre `originalPrice` ≥ `coldStartMinDiscountPct` (`FILTER_COLD_START_MIN_DISCOUNT_PCT: 10%`, fallback Java `15%`). Mantém `realDiscountVerified=false` até haver mediana de 30 dias.
    - **Cálculo de `qualityScore` (`0` a `100`):**
      - Desconto real/efetivo: até **40 pts** (teto em 50% de desconto).
      - Prova social: estrelas (até **15 pts**) + volume de vendas/reviews (até **10 pts**).
-     - Confiança da loja/vendedor (até **12 pts**) + fulfillment premium (`FULL`, `PRIME`, `SHOPEE_XPRESS`, `ALIEXPRESS_CHOICE`, `MAGALU_ENTREGAS`, até **8 pts**).
+     - Confiança da loja/vendedor (até **12 pts**, incluindo `10 pts` para vendedores `PREFERRED`/`PREFERIDO`) + fulfillment premium (`FULL`, `PRIME`, `SHOPEE_XPRESS`, `ALIEXPRESS_CHOICE`, `MAGALU_ENTREGAS`, até **8 pts**).
      - Bônus (até **15 pts**): frete grátis (`+6`), cupom (`+4`), preço Pix menor que o atual (`+2`), menor preço dos últimos 90 dias (`+3`).
      - Ofertas rejeitadas recebem teto de score `39.99` (ou `0.00` para preço/estoque/sandbox inválidos).
 
@@ -130,8 +132,8 @@ Servidor Node.js ES Modules que atua simultaneamente como servidor de arquivos e
 
 1. **Rotas de API (`server.mjs`):**
     - `GET /api/offers`:
-      1. Aceita `sort` (`recent` padrão | `price_asc` | `price_desc` | `score` | `discount`), `minPrice`, `maxPrice`, `minScore`, `onlyInStock`, `onlyNotExpired`, `onlyFreeShipping`, `onlyWithCoupon`, `retailer` (multi-select), `category` (multi-select), `search`.
-      2. Calcula no servidor (`src/adapter.mjs`) o selo `freshnessBadge` (`NOVO` / `ATUALIZADO` / `null`) usando `VITRINE_FRESHNESS_HOURS` (padrão `24`) e retorna `categoryCounts`.
+      1. Aceita `sort` (`recent` padrão | `price_asc` | `price_desc` | `score` | `discount`), `minPrice`, `maxPrice`, `minScore`, `onlyInStock`, `onlyNotExpired`, `onlyFreeShipping`, `onlyWithCoupon`, `campaign`, `retailer` (multi-select), `category` (multi-select), `search`.
+      2. Calcula no servidor (`src/adapter.mjs`) o selo `freshnessBadge` (`NOVO` / `ATUALIZADO` / `null`) usando `VITRINE_FRESHNESS_HOURS` (padrão `24`), o selo `campaignBadge` (`12.12` via `SHOPEE_CAMPAIGN_1212`, padrão `auto`, ou `SHOPEE_CURATED_12_12`), normaliza URLs de imagem da Shopee e retorna `categoryCounts`.
       3. Se o pool `pg` estiver configurado (`src/db.mjs`), lê ofertas aprovadas diretamente do PostgreSQL 24h (`source: 'direct-db'`); caso falhe ou não esteja configurado, consulta `api-filtros` via HTTP com retry para *cold start* (`source: 'api-filtros'`), com cache `CACHE_MS`, *stale-while-revalidate* `STALE_MAX_MS`, fallback `lastGoodResponse` e `demoSnapshot()`.
     - `GET /api/amazon/go` e `POST /api/amazon/sitestripe-link`:
       - Toda geração de links Amazon SiteStripe (`src/amazon.mjs`) ocorre exclusivamente no servidor usando `RETAILER_AMAZON_PARTNER_TAG` (que **nunca** é exposta em `/api/offers`, `/health` ou `public/`).
@@ -141,6 +143,7 @@ Servidor Node.js ES Modules que atua simultaneamente como servidor de arquivos e
    - `POST /api/amazon/sitestripe-link`:
      - Rate limit por IP (`LINK_RATE_MAX`, padrão `40`/min).
      - Aceita termo, ASIN ou URL HTTPS da Amazon Brasil (`amazon.com.br`, `www.amazon.com.br`, `amzn.to`, `a.co`), expande links curtos `a.co` com validação de hosts permitidos e retorna URL afiliada (`tag` configurada) + texto/link de compartilhamento WhatsApp.
+   - `GET /api/img-proxy`: proxy seguro restrito a imagens HTTPS da Shopee (`susercontent.com`, `*.susercontent.com`, `cf.shopee.com.br`, `cf.shopee.sg`, anti-SSRF, máx. 4 MB), usado como fallback automático antes do placeholder visual em `public/app.js`.
    - `GET /health`: retorna status, modo (`live`/`demo`), conexão com banco direto e `api-busca`, config Amazon e política de refresh.
 
 2. **Adaptação, Domínio e Segurança:**

@@ -221,6 +221,8 @@ export function shopeeSiteStripeShortcuts(
   const a = sanitizeShopeeAffiliateId(affiliateId);
   const s = sanitizeShopeeSubId(subId);
   return [
+    {id: '1212', label: '12.12 Shopee', path: '/api/shopee/go?shortcut=1212', url: buildShopeeUniversalUrl('https://shopee.com.br/m/12-12', a, s)},
+    {id: 'daily', label: 'Ofertas do Dia', path: '/api/shopee/go?shortcut=daily', url: buildShopeeUniversalUrl('https://shopee.com.br/m/ofertas-do-dia', a, s)},
     {id: 'deals', label: 'Ofertas Relâmpago', path: '/api/shopee/go?shortcut=deals', url: buildShopeeUniversalUrl('https://shopee.com.br/flash_sale', a, s)},
     {id: 'coupons', label: 'Cupons do Dia', path: '/api/shopee/go?shortcut=coupons', url: buildShopeeUniversalUrl('https://shopee.com.br/m/cupons-diarios', a, s)},
     {id: 'official', label: 'Shopee Oficial', path: '/api/shopee/go?shortcut=official', url: buildShopeeUniversalUrl('https://shopee.com.br/m/shopee-oficial', a, s)},

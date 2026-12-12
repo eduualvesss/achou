@@ -357,6 +357,17 @@ test('POST /api/collect?termo normaliza variacoes e isola cooldown por termo', a
     assert.match(collectCalls[3], /pagina=2/);
     assert.match(collectCalls[3], /limite=80/);
     assert.match(collectCalls[3], /forcarAtualizacao=true/);
+
+    // /api/img-proxy bloqueia HTTP, hosts externos nao-Shopee e SSRF
+    for (const badUrl of [
+      'http://down-br.img.susercontent.com/file/abc',
+      'https://evil.example.com/img.jpg',
+      'https://169.254.169.254/latest',
+      'https://127.0.0.1/img.jpg',
+    ]) {
+      const proxyRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/img-proxy?url=${encodeURIComponent(badUrl)}`);
+      assert.equal(proxyRes.status, 400, `URL bloqueada deve retornar 400: ${badUrl}`);
+    }
   } finally {
     proc.kill();
     mockApi.close();

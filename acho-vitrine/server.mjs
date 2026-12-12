@@ -12,6 +12,7 @@ import {
 } from './src/amazon.mjs';
 import {
   ALLOWED_SHOPEE_AFFILIATE_HOSTS,
+  isBlockedSsrfHost,
   resolveServerShopeeAffiliateId,
   resolveServerShopeeSubId,
   buildShopeeSiteStripeUrl,
@@ -43,6 +44,14 @@ const directDb = createDirectOffersReader(process.env);
 const cacheMs = Math.max(0, Number(process.env.CACHE_MS ?? 30000)); // evita polling excessivo mantendo dados frescos
 const staleMaxMs = Math.max(cacheMs, Number(process.env.STALE_MAX_MS ?? 900000)); // 15 min stale-while-revalidate
 const freshnessHours = Math.max(1, Number(process.env.VITRINE_FRESHNESS_HOURS ?? 24) || 24);
+function isShopeeCampaign1212Active(env = process.env) {
+  const raw = String(env.SHOPEE_CAMPAIGN_1212 ?? 'auto').trim().toLowerCase();
+  if (raw === 'true' || raw === '1') return true;
+  if (raw === 'false' || raw === '0') return false;
+  const brNow = new Date(Date.now() - 3 * 3600_000);
+  return brNow.getUTCMonth() === 11 && brNow.getUTCDate() >= 11 && brNow.getUTCDate() <= 13;
+}
+const shopeeCampaign1212 = isShopeeCampaign1212Active(process.env);
 
 const routes = {'/': 'index.html', '/app.js': 'app.js', '/domain.js': 'domain.js', '/style.css': 'style.css'};
 const types = {html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', png: 'image/png'};
@@ -103,7 +112,7 @@ async function fetchDirectDatabase() {
   const fetchedAt = new Date().toISOString();
   const rows = await directDb.fetchApprovedOffers(500);
   if (!Array.isArray(rows)) return null;
-  const result = normalizeOffers(rows, fetchedAt, {freshnessHours});
+  const result = normalizeOffers(rows, fetchedAt, {freshnessHours, shopeeCampaign1212});
   if (!result) throw Error('contrato: resposta direta do banco inválida');
   return {status: 200, body: {mode: 'live', source: 'direct-db', fetchedAt, freshnessHours, amazon: publicAmazonConfig, shopee: publicShopeeConfig, ...result}};
 }
@@ -131,6 +140,9 @@ function buildUpstreamUrlWithQuery(baseUrl, queryParams) {
   if (retailers.length) target.searchParams.set('retailer', retailers.join(','));
   const categories = queryParams.getAll('category').filter(Boolean);
   if (categories.length) target.searchParams.set('category', categories.join(','));
+  if ((queryParams.get('search') || queryParams.get('q')) && !queryParams.get('size') && !target.searchParams.has('size')) {
+    target.searchParams.set('size', '200');
+  }
   return target.href;
 }
 
@@ -145,7 +157,7 @@ async function fetchUpstream(queryParams = null) {
     2,
   );
   if (!response.ok) throw Error('upstream HTTP ' + response.status);
-  const result = normalizeOffers(await response.json(), fetchedAt, {freshnessHours});
+  const result = normalizeOffers(await response.json(), fetchedAt, {freshnessHours, shopeeCampaign1212});
   if (!result) throw Error('contrato: nenhuma lista de ofertas na resposta');
   if (result.rejected) console.warn(`Achô: ${result.rejected} registro(s) ignorado(s) por dados incompletos ou inválidos.`);
   if (!result.offers.length && result.rejected) throw Error('contrato: nenhum registro válido');
@@ -203,13 +215,14 @@ function parseOfferQueryParams(searchParams) {
     onlyNotExpired: searchParams.get('onlyNotExpired') ?? undefined,
     onlyFreeShipping: searchParams.get('onlyFreeShipping') ?? undefined,
     onlyWithCoupon: searchParams.get('onlyWithCoupon') ?? undefined,
+    campaign: searchParams.get('campaign') ?? undefined,
     retailer: getAllOrComma('retailer'),
     category: getAllOrComma('category'),
     search: searchParams.get('search') ?? searchParams.get('q') ?? '',
   };
   const hasFilters = Boolean(
     query.minPrice || query.maxPrice || query.minScore || query.onlyInStock || query.onlyNotExpired
-    || query.onlyFreeShipping || query.onlyWithCoupon || query.retailer.length || query.category.length || query.search
+    || query.onlyFreeShipping || query.onlyWithCoupon || query.campaign || query.retailer.length || query.category.length || query.search
   );
   return {hasFilters, query};
 }
@@ -576,6 +589,80 @@ async function readJsonParams(req) {
   }
 }
 
+const IMG_PROXY_MAX_BYTES = 4 * 1024 * 1024;
+function isAllowedShopeeProxyImageUrl(rawUrl) {
+  const safe = safeLink(String(rawUrl || '').trim());
+  if (!safe) return null;
+  try {
+    const u = new URL(safe);
+    const host = u.hostname.toLowerCase();
+    if (u.protocol !== 'https:' || u.username || u.password || isBlockedSsrfHost(host)) return null;
+    if (host === 'susercontent.com' || host.endsWith('.susercontent.com') || host === 'cf.shopee.com.br' || host === 'cf.shopee.sg') {
+      return u.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleImageProxy(req, res, targetRaw) {
+  if (!checkLinkRateLimit(req)) {
+    return sendResponse(req, res, {
+      status: 429,
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+      extraHeaders: {'Retry-After': '60'},
+      body: JSON.stringify({error: 'Muitas requisições de imagem.'}),
+    });
+  }
+  const targetUrl = isAllowedShopeeProxyImageUrl(targetRaw);
+  if (!targetUrl) {
+    return sendResponse(req, res, {
+      status: 400,
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+      body: JSON.stringify({error: 'URL de imagem não permitida'}),
+    });
+  }
+  try {
+    const upstream = await fetch(targetUrl, {
+      redirect: 'error',
+      headers: {'User-Agent': 'Mozilla/5.0', Accept: 'image/*'},
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!upstream.ok) {
+      res.writeHead(502, {'Cache-Control': 'no-store'});
+      return res.end();
+    }
+    const rawCt = String(upstream.headers.get('content-type') || '');
+    const cleanCt = rawCt.split(';')[0].trim().toLowerCase();
+    if (!cleanCt.startsWith('image/')) {
+      res.writeHead(502, {'Cache-Control': 'no-store'});
+      return res.end();
+    }
+    const contentLen = Number(upstream.headers.get('content-length') || 0);
+    if (contentLen > IMG_PROXY_MAX_BYTES) {
+      res.writeHead(502, {'Cache-Control': 'no-store'});
+      return res.end();
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (!buf.length || buf.length > IMG_PROXY_MAX_BYTES) {
+      res.writeHead(502, {'Cache-Control': 'no-store'});
+      return res.end();
+    }
+    res.writeHead(200, {
+      'Content-Type': cleanCt,
+      'Content-Length': String(buf.length),
+      'Cache-Control': 'public, max-age=86400',
+    });
+    return res.end(buf);
+  } catch {
+    res.writeHead(502, {'Cache-Control': 'no-store'});
+    return res.end();
+  }
+}
+
 function sendResponse(req, res, {status = 200, contentType, cacheControl, body, extraHeaders = {}}) {
   const raw = Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
   const acceptEncoding = String(req.headers['accept-encoding'] || '');
@@ -688,6 +775,9 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
+    if (path === '/api/img-proxy') {
+      return await handleImageProxy(req, res, url.searchParams.get('url'));
+    }
     if (path === '/api/amazon/go') {
       const go = await resolveAmazonGoRedirect(url.searchParams);
       if (go.status === 302 && go.location) {

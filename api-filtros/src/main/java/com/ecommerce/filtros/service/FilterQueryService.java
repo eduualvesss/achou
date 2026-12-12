@@ -15,13 +15,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Servico de consulta, gestao da fila de publicacao, historico de precos,
@@ -30,6 +33,13 @@ import java.util.UUID;
 @Service
 @Transactional(readOnly = true)
 public class FilterQueryService {
+
+    private static final Set<String> SEARCH_STOPWORDS = Set.of(
+            "de", "da", "do", "das", "dos", "para", "pra", "com", "sem", "e", "a", "o", "em", "no", "na"
+    );
+    private static final Pattern DIACRITICS = Pattern.compile("\\p{M}+");
+    private static final String ACCENTED_CHARS = "áàâãäéèêëíìîïóòôõöúùûüç";
+    private static final String PLAIN_CHARS = "aaaaaeeeeiiiiooooouuuuc";
 
     private final OfertaExternaRepository ofertaRepository;
     private final HistoricoPrecoOfertaRepository historicoRepository;
@@ -158,30 +168,58 @@ public class FilterQueryService {
             }
             if (search != null && !search.isBlank()) {
                 String trimmed = search.trim();
-                String[] rawTokens = trimmed.toLowerCase(Locale.ROOT).split("\\s+");
-                List<Predicate> tokenAnd = new ArrayList<>();
-                int maxTokens = Math.min(rawTokens.length, 6);
-                for (int i = 0; i < maxTokens; i++) {
-                    if (rawTokens[i].isBlank()) {
-                        continue;
+                List<String> stems = extractSearchStems(trimmed);
+                if (!stems.isEmpty()) {
+                    var normalizedTitle = cb.function(
+                            "translate",
+                            String.class,
+                            cb.lower(root.get("titulo")),
+                            cb.literal(ACCENTED_CHARS),
+                            cb.literal(PLAIN_CHARS)
+                    );
+                    List<Predicate> tokenOr = new ArrayList<>();
+                    for (String stem : stems) {
+                        String pattern = "%" + stem + "%";
+                        tokenOr.add(cb.like(normalizedTitle, pattern));
+                        tokenOr.add(cb.like(cb.lower(root.get("skuCanonico")), pattern));
                     }
-                    String pattern = "%" + rawTokens[i] + "%";
-                    tokenAnd.add(cb.or(
-                            cb.like(cb.lower(root.get("titulo")), pattern),
-                            cb.like(cb.lower(root.get("skuCanonico")), pattern)
-                    ));
-                }
-                if (!tokenAnd.isEmpty()) {
-                    predicates.add(cb.or(
-                            cb.and(tokenAnd.toArray(Predicate[]::new)),
-                            cb.equal(root.get("eanGtin"), trimmed)
-                    ));
+                    tokenOr.add(cb.equal(root.get("eanGtin"), trimmed));
+                    predicates.add(cb.or(tokenOr.toArray(Predicate[]::new)));
                 }
             }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
 
         return ofertaRepository.findAll(spec, pageable).map(OfertaFiltradaResponse::fromEntity);
+    }
+
+    private static List<String> extractSearchStems(String search) {
+        String normalized = DIACRITICS.matcher(
+                Normalizer.normalize(search, Normalizer.Form.NFD)
+        ).replaceAll("").toLowerCase(Locale.ROOT);
+        String[] rawTokens = normalized.split("\\s+");
+        List<String> stems = new ArrayList<>();
+        for (String raw : rawTokens) {
+            String token = raw.replaceAll("[^a-z0-9]", "");
+            if (token.length() < 2 || SEARCH_STOPWORDS.contains(token)) {
+                continue;
+            }
+            stems.add(stemSearchToken(token));
+            if (stems.size() >= 6) {
+                break;
+            }
+        }
+        return stems;
+    }
+
+    private static String stemSearchToken(String token) {
+        String candidate = token;
+        if (token.endsWith("oes") || token.endsWith("aes")) {
+            candidate = token.substring(0, token.length() - 3);
+        } else if (token.length() >= 4 && token.endsWith("s")) {
+            candidate = token.substring(0, token.length() - 1);
+        }
+        return candidate.length() >= 3 ? candidate : token;
     }
 
     private static Sort resolveSort(String sortParam) {

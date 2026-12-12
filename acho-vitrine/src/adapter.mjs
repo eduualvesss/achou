@@ -11,7 +11,49 @@
 // Cada registro é validado individualmente: inválidos são descartados e contados
 // (`rejected`) e ofertas reprovadas/expiradas pelo filtro antifraude nunca são
 // exibidas (`blocked`), em vez de derrubar a vitrine inteira.
-import {validOffer, risks, filterOffers} from '../public/domain.js';
+import {validOffer, risks, filterOffers, safeLink} from '../public/domain.js';
+import {isBlockedSsrfHost} from './shopee.mjs';
+
+const SHOPEE_IMG_HASH_RE = /^(?:[a-z]{2}-\d+-[a-z0-9_-]+|[0-9a-f]{32})(?:_tn)?$/i;
+const SHOPEE_IMG_CDN_PREFIX = 'https://down-br.img.susercontent.com/file/';
+const stripThumbSuffix = s => (s.endsWith('_tn') ? s.slice(0, -3) : s);
+
+export function normalizeShopeeImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  const trimmed = rawUrl.trim();
+  let candidate = null;
+  if (SHOPEE_IMG_HASH_RE.test(trimmed)) {
+    candidate = SHOPEE_IMG_CDN_PREFIX + stripThumbSuffix(trimmed);
+  } else if (trimmed.startsWith('/file/') || trimmed.startsWith('file/')) {
+    const rest = trimmed.startsWith('/') ? trimmed.slice(6) : trimmed.slice(5);
+    if (rest && !rest.includes('..') && !rest.includes('://')) {
+      candidate = SHOPEE_IMG_CDN_PREFIX + stripThumbSuffix(rest);
+    }
+  } else {
+    if (trimmed.startsWith('//')) candidate = 'https:' + trimmed;
+    else if (/^http:\/\//i.test(trimmed)) candidate = 'https://' + trimmed.slice(7);
+    else candidate = trimmed;
+    try {
+      const u = new URL(candidate);
+      const host = u.hostname.toLowerCase();
+      if ((host === 'cf.shopee.com.br' || host === 'cf.shopee.sg') && u.pathname.startsWith('/file/') && u.pathname.length > 6) {
+        candidate = SHOPEE_IMG_CDN_PREFIX + stripThumbSuffix(u.pathname.slice(6));
+      }
+    } catch {
+      return null;
+    }
+  }
+  const safe = safeLink(candidate);
+  if (!safe) return null;
+  try {
+    const u = new URL(safe);
+    const host = u.hostname.toLowerCase();
+    if (isBlockedSsrfHost(host)) return null;
+    return safe;
+  } catch {
+    return null;
+  }
+}
 
 const has = v => v !== undefined && v !== null && v !== '';
 const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? undefined : v[k]), o);
@@ -222,7 +264,9 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = 
   const sandbox = plain(pick(raw, ['dataSourceMode', 'modoOrigem']) ?? '').toUpperCase() === 'SANDBOX' || raw.sandbox === true;
   const connectorSource = text(pick(raw, ['connectorSource', 'fonteConector']))?.toUpperCase();
   const isSiteStripe = connectorSource === 'AMAZON_SITESTRIPE';
-  const isShopeeCurated = connectorSource === 'SHOPEE_CURATED';
+  const isShopeeCurated = connectorSource === 'SHOPEE_CURATED'
+    || connectorSource === 'SHOPEE_CURATED_12_12'
+    || connectorSource === 'SHOPEE_12_12';
   const price = parseMoney(pick(raw, ['price', 'pricing.currentPrice', 'currentPrice', 'precoAtual', 'preco_atual', 'precoPromocional', 'preco', 'valor', 'salePrice']));
   const originalRaw = pick(raw, ['originalPrice', 'pricing.originalPrice', 'precoOriginal', 'preco_original', 'precoAntigo', 'precoDe', 'valorOriginal', 'oldPrice', 'listPrice']);
   let title = text(pick(raw, ['title', 'titulo', 'nome', 'name', 'produto', 'product']));
@@ -285,6 +329,14 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = 
     ? explicitBadge
     : computeFreshnessBadge({createdAt, updatedAt, nowMs, freshnessHours});
 
+  const explicitCampaignBadge = text(pick(raw, ['campaignBadge', 'campaignTag', 'seloCampanha']));
+  const has1212Tag = (connectorSource && (connectorSource.includes('12_12') || connectorSource.includes('1212')))
+    || explicitCampaignBadge === '12.12'
+    || (store === 'Shopee' && (/\b12[.\-/]12\b/i.test(`${title || ''} ${couponCode || ''}`) || options.shopeeCampaign1212 === true));
+  const campaignBadge = has1212Tag ? '12.12' : undefined;
+  const rawImageUrl = text(pick(raw, ['imageUrl', 'urlImagem', 'imagem', 'imagemUrl', 'image', 'thumbnail', 'foto'])) ?? null;
+  const imageUrl = (store === 'Shopee' && rawImageUrl) ? (normalizeShopeeImageUrl(rawImageUrl) ?? rawImageUrl) : rawImageUrl;
+
   return {
     id: has(rawId) ? String(rawId) : store && (externalId || title) ? slug(store + '-' + (externalId || title)) : undefined,
     title,
@@ -301,9 +353,10 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = 
     updatedAt,
     expiresAt: isoDate(pick(raw, ['expiresAt', 'timestamps.expiresAt', 'expiraEm', 'validade', 'dataExpiracao', 'expires_at'])) ?? null,
     freshnessBadge,
+    ...(campaignBadge ? {campaignBadge} : {}),
     inStock: inStockVal !== undefined ? inStockVal : true,
     url: text(pick(raw, ['url', 'urlAffiliate', 'urlAfiliado', 'urlOriginal', 'link', 'linkLoja', 'urlProduto', 'productUrl'])) ?? null,
-    imageUrl: text(pick(raw, ['imageUrl', 'urlImagem', 'imagem', 'imagemUrl', 'image', 'thumbnail', 'foto'])) ?? null,
+    imageUrl,
     ...x,
   };
 }
@@ -367,6 +420,7 @@ export function applyOfferQuery(offers, query = {}, now = Date.now()) {
     onlyNotExpired: parseBoolParam(query.onlyNotExpired, true),
     onlyFreeShipping: parseBoolParam(query.onlyFreeShipping, false),
     onlyWithCoupon: parseBoolParam(query.onlyWithCoupon, false),
+    campaign: query.campaign,
     sort: query.sort || 'recent',
   };
   return filterOffers(offers, f, now);

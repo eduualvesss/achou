@@ -298,3 +298,35 @@ test('freshnessBadge server-side NOVO/ATUALIZADO e applyOfferQuery com ordenacao
   assert.deepEqual(applyOfferQuery(list, {onlyWithCoupon: 'true'}, nowMs).map(o => o.id), ['a']);
   assert.deepEqual(applyOfferQuery(list, {onlyFreeShipping: 'true', category: 'informatica,games', minPrice: '200'}, nowMs).map(o => o.id), ['a']);
 });
+
+test('adapta SHOPEE_CURATED_12_12 com selo 12.12 e normaliza URLs de imagem da Shopee', () => {
+  const {offers} = normalizeOffers({
+    content: [
+      {
+        ...filtrada,
+        id: 'shp-1212-a',
+        retailer: 'SHOPEE',
+        connectorSource: 'SHOPEE_CURATED_12_12',
+        title: 'Fone Bluetooth TWS',
+        urlOriginal: 'https://shopee.com.br/product/1/100',
+        urlAffiliate: 'https://s.shopee.com.br/100',
+        imageUrl: 'br-11134207-820l8-ms0du9lcw8p1d3',
+      },
+      {
+        ...filtrada,
+        id: 'shp-1212-b',
+        retailer: 'SHOPEE',
+        connectorSource: 'SHOPEE_CURATED',
+        title: 'Mouse Gamer RGB',
+        urlOriginal: 'https://shopee.com.br/product/1/101',
+        urlAffiliate: 'https://s.shopee.com.br/101',
+        imageUrl: 'http://cf.shopee.com.br/file/sg-11134201-7rffm-m4f5wo6pi7mjaa_tn',
+      },
+    ],
+  });
+  assert.equal(offers.length, 2);
+  assert.equal(offers[0].campaignBadge, '12.12');
+  assert.equal(offers[0].imageUrl, 'https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3');
+  assert.equal(offers[1].campaignBadge, undefined);
+  assert.equal(offers[1].imageUrl, 'https://down-br.img.susercontent.com/file/sg-11134201-7rffm-m4f5wo6pi7mjaa');
+});

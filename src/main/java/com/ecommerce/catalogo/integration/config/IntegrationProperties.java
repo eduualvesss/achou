@@ -189,6 +189,7 @@ public class IntegrationProperties {
         private String appSecret = "";
         private String affiliateId = "";
         private String subId = "achovitrine";
+        private int roundRobinWeight = 3;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -206,6 +207,8 @@ public class IntegrationProperties {
         public void setAffiliateId(String affiliateId) { this.affiliateId = affiliateId; }
         public String getSubId() { return subId; }
         public void setSubId(String subId) { this.subId = subId; }
+        public int getRoundRobinWeight() { return roundRobinWeight; }
+        public void setRoundRobinWeight(int roundRobinWeight) { this.roundRobinWeight = roundRobinWeight; }
     }
 
     public static class AliExpress {

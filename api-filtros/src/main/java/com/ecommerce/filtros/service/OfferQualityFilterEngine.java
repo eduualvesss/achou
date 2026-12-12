@@ -5,6 +5,7 @@ import com.ecommerce.filtros.dto.UnifiedOfferDto;
 import com.ecommerce.filtros.model.DataSourceMode;
 import com.ecommerce.filtros.model.FilterStatus;
 import com.ecommerce.filtros.model.LojaParceira;
+import com.ecommerce.filtros.model.RetailerId;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -30,6 +31,7 @@ public class OfferQualityFilterEngine {
     private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
     private static final BigDecimal MAX_REJECTED_SCORE = new BigDecimal("39.99");
     private static final Set<String> BAD_SELLER_REPUTATIONS = Set.of("RED", "ORANGE", "LOW", "BAD", "SUSPENDED", "BLOCKED");
+    private static final Set<String> PREFERRED_SELLER_REPUTATIONS = Set.of("PREFERRED", "PREFERIDO", "SHOPEE_PREFERIDO");
     private static final Set<String> PREMIUM_FULFILLMENT = Set.of("FULL", "PRIME", "SHOPEE_XPRESS", "ALIEXPRESS_CHOICE", "MAGALU_ENTREGAS");
 
     private final FilterProperties properties;
@@ -65,6 +67,10 @@ public class OfferQualityFilterEngine {
 
         if (!isValidAffiliateUrl(offer.urlAffiliate())) {
             reasons.add("MISSING_OR_INVALID_AFFILIATE_URL");
+        }
+
+        if (offer.retailer() == RetailerId.SHOPEE && !isValidHttpsImageUrl(offer.imageUrl())) {
+            reasons.add("MISSING_OR_INVALID_IMAGE_URL");
         }
 
         boolean hasValidPrice = offer.pricing() != null
@@ -130,18 +136,25 @@ public class OfferQualityFilterEngine {
                     boolean notInflatedOriginal = medianOriginal != null
                             && originalPrice != null
                             && originalPrice.compareTo(medianOriginal.multiply(new BigDecimal("1.02"))) <= 0;
+                    BigDecimal tolerancePct = rules.getHistoryPriceTolerancePct() != null
+                            ? rules.getHistoryPriceTolerancePct().max(BigDecimal.ZERO)
+                            : BigDecimal.ZERO;
+                    BigDecimal maxAllowedMedian = median30d.multiply(
+                            BigDecimal.ONE.add(tolerancePct.divide(ONE_HUNDRED, 6, RoundingMode.HALF_UP))
+                    );
+                    boolean notAboveMedian = effectiveCostBrl.compareTo(maxAllowedMedian) <= 0;
                     boolean improvedOverPromoMedian = effectiveCostBrl.compareTo(median30d) < 0;
                     BigDecimal discountVsOriginal = (originalPrice != null && originalPrice.compareTo(effectiveCostBrl) > 0)
                             ? ONE_HUNDRED.multiply(BigDecimal.ONE.subtract(effectiveCostBrl.divide(originalPrice, 6, RoundingMode.HALF_UP)))
                                     .setScale(2, RoundingMode.HALF_UP)
                             : null;
 
-                    if (improvedOverPromoMedian
+                    if (notAboveMedian
                             && notInflatedOriginal
                             && discountVsOriginal != null
                             && discountVsOriginal.compareTo(minDiscountRequired) >= 0) {
                         realDiscountPct = discountVsOriginal;
-                        realDiscountVerified = true;
+                        realDiscountVerified = improvedOverPromoMedian;
                     } else {
                         realDiscountPct = discountVsMedian;
                         reasons.add(String.format(Locale.US,
@@ -246,6 +259,8 @@ public class OfferQualityFilterEngine {
         double sellerPoints = 4.0;
         if (offer.seller() != null && offer.seller().isOfficialStore()) {
             sellerPoints = 12.0;
+        } else if (offer.seller() != null && isPreferredSeller(offer.seller().reputationLevel())) {
+            sellerPoints = 10.0;
         } else if (storeConfig != null && storeConfig.getConfiancaBase() != null) {
             sellerPoints = Math.min(10.0, storeConfig.getConfiancaBase().doubleValue() / 10.0);
         }
@@ -277,6 +292,19 @@ public class OfferQualityFilterEngine {
                 .setScale(2, RoundingMode.HALF_UP);
 
         return approved ? total : total.min(MAX_REJECTED_SCORE);
+    }
+
+    private static boolean isPreferredSeller(String reputationLevel) {
+        if (reputationLevel == null || reputationLevel.isBlank()) {
+            return false;
+        }
+        return PREFERRED_SELLER_REPUTATIONS.contains(reputationLevel.trim().toUpperCase(Locale.ROOT));
+    }
+
+    private boolean isValidHttpsImageUrl(String rawUrl) {
+        return rawUrl != null
+                && rawUrl.trim().regionMatches(true, 0, "https://", 0, 8)
+                && isValidAffiliateUrl(rawUrl);
     }
 
     private boolean isValidAffiliateUrl(String rawUrl) {
