@@ -1,4 +1,7 @@
 .git
+.github
+.vscode
+.idea
 .env
 .env.local
 .env.*.local
@@ -6,5 +9,13 @@ maven_dir
 maven.zip
 target
 api-filtros/target
+node_modules
 acho-vitrine/node_modules
+acho-vitrine/tests
+docs
+scripts
+ofertas-*.json
+*.log
 otimizacao-relatorio.md
+README.md
+CONTEXTO_SISTEMA.md

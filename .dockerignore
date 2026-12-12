@@ -12,7 +12,11 @@ maven.zip
 acho-vitrine
 api-filtros
 docs
+scripts
+ofertas-*.json
+*.log
 docker-compose.yml
 vercel.json
 otimizacao-relatorio.md
 README.md
+CONTEXTO_SISTEMA.md
