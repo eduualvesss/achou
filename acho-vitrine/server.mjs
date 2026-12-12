@@ -48,7 +48,7 @@ const amazonImportUpstreamUrl = searchServiceBase ? new URL('/ofertas/amazon/sit
 
 const directDb = createDirectOffersReader(process.env);
 const cacheMs = Math.max(0, Number(process.env.CACHE_MS ?? 30000)); // evita polling excessivo mantendo dados frescos
-const staleMaxMs = Math.max(cacheMs, Number(process.env.STALE_MAX_MS ?? 900000)); // 15 min stale-while-revalidate
+const staleMaxMs = Math.max(cacheMs, Number(process.env.STALE_MAX_MS ?? 180000)); // 3 min stale-while-revalidate
 const freshnessHours = Math.max(1, Number(process.env.VITRINE_FRESHNESS_HOURS ?? 24) || 24);
 function isShopeeCampaign1212Active(env = process.env) {
   const raw = String(env.SHOPEE_CAMPAIGN_1212 ?? 'auto').trim().toLowerCase();
@@ -191,14 +191,14 @@ async function refreshOffers() {
       }
       if (value && value.status === 200) {
         cache = {at: Date.now(), value};
-        lastGoodResponse = value;
+        lastGoodResponse = {at: Date.now(), value};
         return value;
       }
     } catch (error) {
       console.error('Achô: falha ao carregar ofertas ao vivo —', error.message);
     }
-    if (lastGoodResponse) {
-      return {status: 200, body: {...lastGoodResponse.body, stale: true}};
+    if (lastGoodResponse && Date.now() - lastGoodResponse.at <= staleMaxMs) {
+      return {status: 200, body: {...lastGoodResponse.value.body, stale: true}};
     }
     return {status: 502, body: {error: 'API indisponível ou contrato incompatível'}};
   })();

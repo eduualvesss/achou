@@ -672,6 +672,9 @@ public class FilterBatchEvaluationService {
         List<OfertaExterna> activeInStores = ofertaRepository.findByIdLojaInAndStatusFiltro(syncedStores, FilterStatus.APPROVED);
         List<OfertaExterna> toExpire = new ArrayList<>();
         for (OfertaExterna existing : activeInStores) {
+            if (isManualOffer(existing, now)) {
+                continue;
+            }
             String key = existing.getIdLoja() + ":" + existing.getIdExterno();
             if (!approvedEntitiesByKey.containsKey(key)) {
                 existing.setStatusFiltro(FilterStatus.EXPIRED);
@@ -686,6 +689,13 @@ public class FilterBatchEvaluationService {
             log.info("Expiradas {} oferta(s) obsoleta(s) substituídas por nova coleta em {}",
                     toExpire.size(), syncedStores);
         }
+    }
+
+    private boolean isManualOffer(OfertaExterna existing, Instant now) {
+        if ("SHOPEE_CURATED_12_12".equalsIgnoreCase(existing.getFonteConector())) {
+            return true;
+        }
+        return existing.getExpiraEm() != null && existing.getExpiraEm().isAfter(now.plus(24, ChronoUnit.HOURS));
     }
 
     private void batchInsertHistory(List<HistoricoPrecoOferta> historyToInsert) {
