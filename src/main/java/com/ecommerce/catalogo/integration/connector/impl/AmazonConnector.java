@@ -888,10 +888,14 @@ public class AmazonConnector extends AbstractRetailerConnector {
                 RetailerId.AMAZON, externalId, pricing.currentPrice(),
                 coupon != null ? coupon.code() : null, true);
 
+        String connectorSource = isCampaign1212Tag(req.campaignTag())
+                ? "AMAZON_SITESTRIPE_12_12"
+                : "AMAZON_SITESTRIPE";
+
         return new UnifiedOffer(
                 UUID.randomUUID().toString(),
                 RetailerId.AMAZON,
-                "AMAZON_SITESTRIPE",
+                connectorSource,
                 DataSourceMode.REAL,
                 externalId,
                 null,
@@ -914,6 +918,14 @@ public class AmazonConnector extends AbstractRetailerConnector {
                 new UnifiedOffer.Timestamps(now, expiresAt),
                 contentHash
         );
+    }
+
+    private static boolean isCampaign1212Tag(String tag) {
+        if (!notBlank(tag)) {
+            return false;
+        }
+        String norm = tag.trim().toLowerCase(Locale.ROOT);
+        return norm.contains("12.12") || norm.contains("12_12") || norm.contains("1212");
     }
 
     private String resolveOrFetchProductImageUrl(String cacheKey, String canonicalUrl) {

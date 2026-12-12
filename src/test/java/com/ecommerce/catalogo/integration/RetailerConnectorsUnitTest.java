@@ -755,6 +755,27 @@ class RetailerConnectorsUnitTest {
         );
         assertThatThrownBy(() -> connector.buildSiteStripeOffer(invalidHost))
                 .isInstanceOf(RegraDeNegocioException.class);
+
+        AmazonSiteStripeOfferRequest req1212 = new AmazonSiteStripeOfferRequest(
+                "B09B8XVSDP",
+                null,
+                "Echo Dot Smart speaker",
+                new BigDecimal("389.00"),
+                new BigDecimal("649.00"),
+                "https://m.media-amazon.com/images/I/61aCuWauwBL._AC_SL1000_.jpg",
+                "tecnologia",
+                true,
+                true,
+                new BigDecimal("4.8"),
+                14200,
+                true,
+                null,
+                null,
+                null,
+                null,
+                "12.12"
+        );
+        assertThat(connector.buildSiteStripeOffer(req1212).connectorSource()).isEqualTo("AMAZON_SITESTRIPE_12_12");
     }
 
     @Test

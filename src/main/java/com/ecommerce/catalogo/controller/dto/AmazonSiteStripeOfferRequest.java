@@ -55,7 +55,10 @@ public record AmazonSiteStripeOfferRequest(
         BigDecimal couponDiscountValue,
 
         @Size(max = 20, message = "couponDiscountType deve ter no máximo 20 caracteres")
-        String couponDiscountType
+        String couponDiscountType,
+
+        @Size(max = 40, message = "campaignTag deve ter no máximo 40 caracteres")
+        String campaignTag
 ) {
     public AmazonSiteStripeOfferRequest(
             String productUrlOrAsin,
@@ -73,6 +76,29 @@ public record AmazonSiteStripeOfferRequest(
     ) {
         this(productUrlOrAsin, affiliateUrl, title, currentPrice, originalPrice, imageUrl, category,
                 freeShipping, officialStore, rating, reviewsCount, sendToFilter,
-                null, null, null, null);
+                null, null, null, null, null);
+    }
+
+    public AmazonSiteStripeOfferRequest(
+            String productUrlOrAsin,
+            String affiliateUrl,
+            String title,
+            BigDecimal currentPrice,
+            BigDecimal originalPrice,
+            String imageUrl,
+            String category,
+            Boolean freeShipping,
+            Boolean officialStore,
+            BigDecimal rating,
+            Integer reviewsCount,
+            Boolean sendToFilter,
+            String couponCode,
+            String couponDescription,
+            BigDecimal couponDiscountValue,
+            String couponDiscountType
+    ) {
+        this(productUrlOrAsin, affiliateUrl, title, currentPrice, originalPrice, imageUrl, category,
+                freeShipping, officialStore, rating, reviewsCount, sendToFilter,
+                couponCode, couponDescription, couponDiscountValue, couponDiscountType, null);
     }
 }

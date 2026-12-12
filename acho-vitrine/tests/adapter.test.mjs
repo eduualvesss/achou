@@ -322,11 +322,33 @@ test('adapta SHOPEE_CURATED_12_12 com selo 12.12 e normaliza URLs de imagem da S
         urlAffiliate: 'https://s.shopee.com.br/101',
         imageUrl: 'http://cf.shopee.com.br/file/sg-11134201-7rffm-m4f5wo6pi7mjaa_tn',
       },
+      {
+        ...filtrada,
+        id: 'amz-1212-a',
+        retailer: 'AMAZON',
+        connectorSource: 'AMAZON_SITESTRIPE_12_12',
+        title: 'Echo Dot 12.12',
+        urlOriginal: 'https://www.amazon.com.br/dp/B09B8XVSDP',
+        urlAffiliate: 'https://www.amazon.com.br/dp/B09B8XVSDP?tag=achoupromo0f-20',
+        imageUrl: 'https://m.media-amazon.com/images/I/61aCuWauwBL._AC_SL1000_.jpg',
+      },
+      {
+        ...filtrada,
+        id: 'amz-1212-b',
+        retailer: 'AMAZON',
+        connectorSource: 'AMAZON_SITESTRIPE',
+        title: 'Echo Show Sem Selo',
+        urlOriginal: 'https://www.amazon.com.br/dp/B09B2TSNNN',
+        urlAffiliate: 'https://www.amazon.com.br/dp/B09B2TSNNN?tag=achoupromo0f-20',
+        imageUrl: 'https://m.media-amazon.com/images/I/81R7B3TwIBL._AC_SL1500_.jpg',
+      },
     ],
   });
-  assert.equal(offers.length, 2);
+  assert.equal(offers.length, 4);
   assert.equal(offers[0].campaignBadge, '12.12');
   assert.equal(offers[0].imageUrl, 'https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3');
   assert.equal(offers[1].campaignBadge, undefined);
   assert.equal(offers[1].imageUrl, 'https://down-br.img.susercontent.com/file/sg-11134201-7rffm-m4f5wo6pi7mjaa');
+  assert.equal(offers[2].campaignBadge, '12.12');
+  assert.equal(offers[3].campaignBadge, undefined);
 });

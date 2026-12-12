@@ -488,3 +488,127 @@ test('POST /api/shopee/import exige X-Import-Token (401) e repassa lote > 4KB co
     mockApi.close();
   }
 });
+
+test('POST /api/amazon/import exige X-Import-Token (401), valida ASIN, reconstroi tag e repassa para /ofertas/amazon/sitestripe', async () => {
+  const receivedItems = [];
+  const receivedKeys = [];
+  const mockApi = http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/ofertas/amazon/sitestripe') {
+      receivedKeys.push(req.headers['x-internal-api-key'] || null);
+      const chunks = [];
+      req.on('data', c => chunks.push(c));
+      req.on('end', () => {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        receivedItems.push(parsed);
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({
+          filterDispatch: {status: 'SENT', approvedCount: 1, rejectedCount: 0},
+        }));
+      });
+      return;
+    }
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({content: []}));
+  });
+
+  const apiPort = await listenEphemeral(mockApi);
+  const vitrinePort = apiPort + 1003;
+  const proc = spawn(process.execPath, ['server.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    env: {
+      ...process.env,
+      PORT: String(vitrinePort),
+      SEARCH_SERVICE_URL: `http://127.0.0.1:${apiPort}`,
+      SEARCH_API_KEY: 'chave-busca-amazon',
+      SHOPEE_IMPORT_TOKEN: 'segredo-import-1212',
+      RETAILER_AMAZON_PARTNER_TAG: 'tag-servidor-20',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timeout starting server.mjs')), 5000);
+      proc.stdout.on('data', chunk => {
+        if (String(chunk).includes('Achô:')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      proc.on('exit', code => {
+        clearTimeout(timer);
+        reject(new Error('server.mjs saiu com codigo ' + code));
+      });
+    });
+
+    const validItems = Array.from({length: 15}, (_, i) => ({
+      asin: `B09B8XVS${String(i).padStart(2, '0')}`,
+      title: `Echo Dot Oferta ${i} ` + 'x'.repeat(200),
+      currentPrice: 299.9,
+      originalPrice: 499.9,
+      imageUrl: 'https://m.media-amazon.com/images/I/61aCuWauwBL._AC_SL1000_.jpg',
+      productUrl: `https://www.amazon.com.br/dp/B09B8XVS${String(i).padStart(2, '0')}`,
+      urlAffiliate: 'https://www.amazon.com.br/dp/FAKE?tag=tag-errada-20',
+      discountPct: 40,
+      primeExclusive: i % 2 === 0,
+      campaignTag: i === 0 ? '12.12' : null,
+      inStock: true,
+    }));
+    const payload = [
+      ...validItems,
+      {
+        asin: 'invalid-asin',
+        title: 'ASIN inválido',
+        currentPrice: 100,
+        originalPrice: 150,
+        imageUrl: 'https://m.media-amazon.com/images/I/x.jpg',
+        inStock: true,
+      },
+      {
+        asin: 'B09B8XVZZZ',
+        title: 'Sem estoque',
+        currentPrice: 100,
+        originalPrice: 150,
+        imageUrl: 'https://m.media-amazon.com/images/I/x.jpg',
+        inStock: false,
+      },
+    ];
+    const rawBody = JSON.stringify(payload);
+    assert.ok(rawBody.length > 4096, 'payload de teste deve exceder 4096 bytes');
+
+    const noToken = await fetch(`http://127.0.0.1:${vitrinePort}/api/amazon/import`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: rawBody,
+    });
+    assert.equal(noToken.status, 401);
+
+    const okRes = await fetch(`http://127.0.0.1:${vitrinePort}/api/amazon/import`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Import-Token': 'segredo-import-1212'},
+      body: rawBody,
+    });
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    assert.equal(okJson.accepted, 15);
+    assert.equal(okJson.rejected, 2);
+    assert.equal(okJson.filterDispatch?.status, 'SENT');
+    assert.equal(okJson.filterDispatch?.approvedCount, 15);
+    assert.equal(receivedItems.length, 15);
+    assert.ok(receivedKeys.every(k => k === 'chave-busca-amazon'));
+
+    const first = receivedItems.find(x => x.productUrlOrAsin === 'B09B8XVS00');
+    const second = receivedItems.find(x => x.productUrlOrAsin === 'B09B8XVS01');
+    assert.equal(first.affiliateUrl, 'https://www.amazon.com.br/dp/B09B8XVS00?tag=tag-servidor-20');
+    assert.equal(first.campaignTag, '12.12');
+    assert.equal(second.campaignTag, undefined);
+
+    const okText = JSON.stringify(okJson);
+    assert.equal(okText.includes('chave-busca-amazon'), false);
+    assert.equal(okText.includes('segredo-import-1212'), false);
+    assert.equal(okText.includes(`127.0.0.1:${apiPort}`), false);
+  } finally {
+    proc.kill();
+    mockApi.close();
+  }
+});

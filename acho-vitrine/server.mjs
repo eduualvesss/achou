@@ -44,6 +44,7 @@ const {
 const shopeeImportToken = String(process.env.SHOPEE_IMPORT_TOKEN || '').trim();
 const searchServiceBase = String(process.env.SEARCH_SERVICE_URL || '').trim() || searchCollectUrl || '';
 const shopeeImportUpstreamUrl = searchServiceBase ? new URL('/ofertas/shopee/manual/lote', searchServiceBase).href : '';
+const amazonImportUpstreamUrl = searchServiceBase ? new URL('/ofertas/amazon/sitestripe', searchServiceBase).href : '';
 
 const directDb = createDirectOffersReader(process.env);
 const cacheMs = Math.max(0, Number(process.env.CACHE_MS ?? 30000)); // evita polling excessivo mantendo dados frescos
@@ -618,60 +619,120 @@ async function readJsonParams(req) {
   }
 }
 
-async function handleShopeeImport(req, res) {
+const AMAZON_ASIN_RE = /^[A-Z0-9]{10}$/;
+
+async function validateImportBatchRequest(req, res, upstreamUrl) {
   if (!shopeeImportToken) {
     res.writeHead(404);
-    return res.end('Não encontrado');
+    res.end('Não encontrado');
+    return null;
   }
   if (!checkImportRateLimit(req)) {
-    return sendResponse(req, res, {
+    sendResponse(req, res, {
       status: 429,
       contentType: 'application/json',
       cacheControl: 'no-store',
       extraHeaders: {'Retry-After': '60'},
       body: JSON.stringify({ok: false, error: 'Muitas solicitações de importação. Tente novamente em instantes.'}),
     });
+    return null;
   }
   const rawToken = req.headers['x-import-token'];
   const providedToken = (Array.isArray(rawToken) ? rawToken[0] : String(rawToken || '')).trim();
   if (!constantTimeTokenEquals(shopeeImportToken, providedToken)) {
-    return sendResponse(req, res, {
+    sendResponse(req, res, {
       status: 401,
       contentType: 'application/json',
       cacheControl: 'no-store',
       body: JSON.stringify({ok: false, error: 'Não autorizado'}),
     });
+    return null;
   }
   let items;
   try {
     items = await readJsonBody(req, IMPORT_MAX_BYTES);
   } catch (error) {
     if (error instanceof InvalidJsonError) {
-      return sendResponse(req, res, {
+      sendResponse(req, res, {
         status: 400,
         contentType: 'application/json',
         cacheControl: 'no-store',
         body: JSON.stringify({ok: false, error: 'JSON inválido'}),
       });
+      return null;
     }
     throw error;
   }
   if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
-    return sendResponse(req, res, {
+    sendResponse(req, res, {
       status: 400,
       contentType: 'application/json',
       cacheControl: 'no-store',
       body: JSON.stringify({ok: false, error: 'Envie um array JSON com 1 a 100 itens.'}),
     });
+    return null;
   }
-  if (!shopeeImportUpstreamUrl) {
-    return sendResponse(req, res, {
+  if (!upstreamUrl) {
+    sendResponse(req, res, {
       status: 503,
       contentType: 'application/json',
       cacheControl: 'no-store',
       body: JSON.stringify({ok: false, error: 'Serviço de busca não configurado'}),
     });
+    return null;
   }
+  return items;
+}
+
+function mapAmazonImportItem(item) {
+  const asin = typeof item?.asin === 'string' ? item.asin.trim() : '';
+  if (!AMAZON_ASIN_RE.test(asin)) return null;
+  if (item?.inStock === false) return null;
+  const title = typeof item?.title === 'string' ? item.title.trim().slice(0, 260) : '';
+  if (!title) return null;
+  const currentPrice = Number(item?.currentPrice);
+  if (!Number.isFinite(currentPrice) || currentPrice < 0.01) return null;
+
+  let originalPrice = null;
+  if (item?.originalPrice !== null && item?.originalPrice !== undefined && item?.originalPrice !== '') {
+    const parsedOriginal = Number(item.originalPrice);
+    if (!Number.isFinite(parsedOriginal) || parsedOriginal <= currentPrice) return null;
+    originalPrice = parsedOriginal;
+  }
+
+  const rawImage = typeof item?.imageUrl === 'string' ? item.imageUrl.trim() : '';
+  let imageUrl = null;
+  try {
+    const u = new URL(rawImage);
+    if (u.protocol === 'https:' && !u.username && !u.password && u.href.length <= 500) {
+      imageUrl = u.href;
+    }
+  } catch {
+    imageUrl = null;
+  }
+  if (!imageUrl) return null;
+
+  // Ignora urlAffiliate recebida do cliente e reconstroi no servidor com RETAILER_AMAZON_PARTNER_TAG
+  const affiliateUrl = `https://www.amazon.com.br/dp/${asin}?tag=${encodeURIComponent(serverAmazonTag)}`;
+  const campaignTag = typeof item?.campaignTag === 'string' && item.campaignTag.trim()
+    ? item.campaignTag.trim().slice(0, 40)
+    : null;
+
+  return {
+    productUrlOrAsin: asin,
+    affiliateUrl,
+    title,
+    currentPrice,
+    ...(originalPrice !== null ? {originalPrice} : {}),
+    imageUrl,
+    ...(campaignTag ? {campaignTag} : {}),
+    sendToFilter: true,
+  };
+}
+
+async function handleShopeeImport(req, res) {
+  const items = await validateImportBatchRequest(req, res, shopeeImportUpstreamUrl);
+  if (!items) return;
   try {
     const headers = {'Content-Type': 'application/json', Accept: 'application/json'};
     if (searchApiKey) headers['X-Internal-Api-Key'] = searchApiKey;
@@ -720,6 +781,88 @@ async function handleShopeeImport(req, res) {
       body: JSON.stringify({ok: false, error: 'Serviço de busca indisponível no momento'}),
     });
   }
+}
+
+async function handleAmazonImport(req, res) {
+  const items = await validateImportBatchRequest(req, res, amazonImportUpstreamUrl);
+  if (!items) return;
+  const mapped = [];
+  let rejected = 0;
+  for (const item of items) {
+    const dto = mapAmazonImportItem(item);
+    if (dto) mapped.push(dto);
+    else rejected++;
+  }
+
+  let accepted = 0;
+  let upstreamFailures = 0;
+  let approvedCount = 0;
+  let rejectedCount = 0;
+  let dispatchStatus = null;
+  const headers = {'Content-Type': 'application/json', Accept: 'application/json'};
+  if (searchApiKey) headers['X-Internal-Api-Key'] = searchApiKey;
+
+  const concurrency = Math.min(5, mapped.length);
+  let cursor = 0;
+  const workers = Array.from({length: concurrency}, async () => {
+    while (cursor < mapped.length) {
+      const dto = mapped[cursor++];
+      try {
+        const upstreamRes = await fetchWithRetry(
+          amazonImportUpstreamUrl,
+          () => ({
+            method: 'POST',
+            headers,
+            body: JSON.stringify(dto),
+            signal: AbortSignal.timeout(collectTimeoutMs),
+          }),
+          1,
+        );
+        const payload = await upstreamRes.json().catch(() => ({}));
+        if (upstreamRes.ok) {
+          accepted++;
+          const fd = payload?.filterDispatch && typeof payload.filterDispatch === 'object' ? payload.filterDispatch : null;
+          if (fd) {
+            if (fd.status) dispatchStatus = fd.status;
+            approvedCount += Number(fd.approvedCount ?? 0);
+            rejectedCount += Number(fd.rejectedCount ?? 0);
+          }
+        } else if (upstreamRes.status === 400 || upstreamRes.status === 422) {
+          rejected++;
+        } else {
+          upstreamFailures++;
+        }
+      } catch (error) {
+        upstreamFailures++;
+        console.error('Achô: falha ao repassar item Amazon SiteStripe —', error.message);
+      }
+    }
+  });
+  await Promise.all(workers);
+
+  if (accepted === 0 && upstreamFailures > 0) {
+    return sendResponse(req, res, {
+      status: 502,
+      contentType: 'application/json',
+      cacheControl: 'no-store',
+      body: JSON.stringify({ok: false, error: 'Serviço de busca indisponível no momento'}),
+    });
+  }
+  if (accepted > 0) cache = null;
+  return sendResponse(req, res, {
+    status: 200,
+    contentType: 'application/json',
+    cacheControl: 'no-store',
+    body: JSON.stringify({
+      accepted,
+      rejected: rejected + upstreamFailures,
+      filterDispatch: {
+        status: accepted === 0 ? 'SKIPPED_EMPTY' : (dispatchStatus ?? 'SENT'),
+        approvedCount,
+        rejectedCount,
+      },
+    }),
+  });
 }
 
 const IMG_PROXY_MAX_BYTES = 4 * 1024 * 1024;
@@ -889,6 +1032,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && path === '/api/shopee/import') {
       return await handleShopeeImport(req, res);
+    }
+    if (req.method === 'POST' && path === '/api/amazon/import') {
+      return await handleAmazonImport(req, res);
     }
     if (req.method === 'POST' && path === '/api/shopee/validate-link') {
       if (!checkLinkRateLimit(req)) {
