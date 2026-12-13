@@ -3,6 +3,7 @@ package com.ecommerce.catalogo.integration.filter;
 import com.ecommerce.catalogo.integration.config.IntegrationProperties;
 import com.ecommerce.catalogo.integration.connector.AbstractRetailerConnector;
 import com.ecommerce.catalogo.integration.connector.impl.AmazonConnector;
+import com.ecommerce.catalogo.integration.connector.impl.MercadoLivreConnector;
 import com.ecommerce.catalogo.integration.connector.impl.ShopeeConnector;
 import com.ecommerce.catalogo.integration.model.RetailerId;
 import com.ecommerce.catalogo.integration.model.UnifiedOffer;
@@ -49,6 +50,7 @@ public class FilterServiceClient {
     private final String applicationName;
     private final AmazonConnector amazonConnector;
     private final ShopeeConnector shopeeConnector;
+    private final MercadoLivreConnector mercadoLivreConnector;
 
     public FilterServiceClient(
             IntegrationProperties properties,
@@ -56,7 +58,8 @@ public class FilterServiceClient {
             Clock clock,
             String applicationName
     ) {
-        this(properties, restClientBuilder, clock, applicationName, (AmazonConnector) null, (ShopeeConnector) null);
+        this(properties, restClientBuilder, clock, applicationName,
+                (AmazonConnector) null, (ShopeeConnector) null, (MercadoLivreConnector) null);
     }
 
     @Autowired
@@ -66,11 +69,13 @@ public class FilterServiceClient {
             Clock clock,
             @Value("${spring.application.name:catalogo-promocoes}") String applicationName,
             ObjectProvider<AmazonConnector> amazonConnectorProvider,
-            ObjectProvider<ShopeeConnector> shopeeConnectorProvider
+            ObjectProvider<ShopeeConnector> shopeeConnectorProvider,
+            ObjectProvider<MercadoLivreConnector> mercadoLivreConnectorProvider
     ) {
         this(properties, restClientBuilder, clock, applicationName,
                 amazonConnectorProvider != null ? amazonConnectorProvider.getIfAvailable() : null,
-                shopeeConnectorProvider != null ? shopeeConnectorProvider.getIfAvailable() : null);
+                shopeeConnectorProvider != null ? shopeeConnectorProvider.getIfAvailable() : null,
+                mercadoLivreConnectorProvider != null ? mercadoLivreConnectorProvider.getIfAvailable() : null);
     }
 
     private FilterServiceClient(
@@ -79,13 +84,15 @@ public class FilterServiceClient {
             Clock clock,
             String applicationName,
             AmazonConnector amazonConnector,
-            ShopeeConnector shopeeConnector
+            ShopeeConnector shopeeConnector,
+            MercadoLivreConnector mercadoLivreConnector
     ) {
         this.properties = properties;
         this.clock = clock;
         this.applicationName = applicationName;
         this.amazonConnector = amazonConnector;
         this.shopeeConnector = shopeeConnector;
+        this.mercadoLivreConnector = mercadoLivreConnector;
         this.restClient = restClientBuilder.build();
     }
 
@@ -254,6 +261,16 @@ public class FilterServiceClient {
                 }
                 continue;
             }
+            if (offer.retailer() == RetailerId.MERCADO_LIVRE) {
+                Optional<UnifiedOffer> enforcedMl = enforceSingleMercadoLivreOffer(offer);
+                if (enforcedMl.isPresent()) {
+                    safeOffers.add(enforcedMl.get());
+                } else {
+                    log.warn("[correlationId={}] Oferta Mercado Livre externalId={} excluida do envio a api-filtros: urlAffiliate sem rastreamento valido (meli.la ou matt_tool + matt_word)",
+                            correlationId, offer.externalId());
+                }
+                continue;
+            }
             if (offer.retailer() != RetailerId.AMAZON) {
                 safeOffers.add(offer);
                 continue;
@@ -313,6 +330,35 @@ public class FilterServiceClient {
         }
         String trimmed = raw.trim();
         return trimmed.matches("^\\d{5,20}$") ? trimmed : null;
+    }
+
+    private Optional<UnifiedOffer> enforceSingleMercadoLivreOffer(UnifiedOffer offer) {
+        if (mercadoLivreConnector != null) {
+            return mercadoLivreConnector.enforceAffiliateUrl(offer);
+        }
+        IntegrationProperties.MercadoLivre cfg = properties.getRetailers().getMercadolivre();
+        String expectedTool = cfg.getAffiliateTool() != null && !cfg.getAffiliateTool().isBlank()
+                ? cfg.getAffiliateTool().trim() : null;
+        String expectedWord = cfg.getAffiliateWord() != null && !cfg.getAffiliateWord().isBlank()
+                ? cfg.getAffiliateWord().trim() : null;
+        if (MercadoLivreConnector.isValidMercadoLivreAffiliateUrl(offer.urlAffiliate(), expectedTool, expectedWord)) {
+            return Optional.of(offer);
+        }
+        if (expectedTool == null || expectedWord == null
+                || !MercadoLivreConnector.isValidMercadoLivreProductUrl(offer.urlOriginal())) {
+            return Optional.empty();
+        }
+        String sep = offer.urlOriginal().contains("?") ? "&" : "?";
+        String rebuilt = offer.urlOriginal().trim()
+                + sep + "matt_tool=" + URLEncoder.encode(expectedTool, StandardCharsets.UTF_8)
+                + "&matt_word=" + URLEncoder.encode(expectedWord, StandardCharsets.UTF_8);
+        return Optional.of(new UnifiedOffer(
+                offer.internalId(), offer.retailer(), offer.connectorSource(), offer.dataSourceMode(),
+                offer.externalId(), offer.eanGtin(), offer.skuCanonical(), offer.title(),
+                offer.urlOriginal(), rebuilt, offer.imageUrl(), offer.pricing(), offer.coupon(),
+                offer.category(), offer.rating(), offer.seller(), offer.shipping(), offer.stock(),
+                offer.timestamps(), offer.contentHash()
+        ));
     }
 
     private Optional<UnifiedOffer> enforceSingleAmazonOffer(UnifiedOffer offer) {

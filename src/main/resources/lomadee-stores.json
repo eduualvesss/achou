@@ -1,0 +1,254 @@
+[
+  {
+    "slug": "renner",
+    "displayName": "Renner",
+    "organizationId": null,
+    "defaultCategory": "moda",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "riachuelo",
+    "displayName": "Riachuelo",
+    "organizationId": null,
+    "defaultCategory": "moda",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "nike",
+    "displayName": "Nike",
+    "organizationId": null,
+    "defaultCategory": "esporte-e-lazer",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "netshoes",
+    "displayName": "Netshoes",
+    "organizationId": null,
+    "defaultCategory": "esporte-e-lazer",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "centauro",
+    "displayName": "Centauro",
+    "organizationId": null,
+    "defaultCategory": "esporte-e-lazer",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "shopee",
+    "displayName": "Shopee",
+    "organizationId": "124df9f6-2449-4bf5-ae80-dfc1fac6d46a",
+    "defaultCategory": "outros",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_SEM_FEED_PRODUTOS_SOMENTE_CAMPANHAS"
+  },
+  {
+    "slug": "casas_bahia",
+    "displayName": "Casas Bahia",
+    "organizationId": null,
+    "defaultCategory": "eletrodomesticos",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "carrefour",
+    "displayName": "Carrefour",
+    "organizationId": null,
+    "defaultCategory": "eletrodomesticos",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "growth_suplementos",
+    "displayName": "Growth Suplementos",
+    "organizationId": null,
+    "defaultCategory": "esporte-e-lazer",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "drogasil",
+    "displayName": "Drogasil",
+    "organizationId": null,
+    "defaultCategory": "beleza",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "o_boticario",
+    "displayName": "O Boticário",
+    "organizationId": null,
+    "defaultCategory": "beleza",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "natura",
+    "displayName": "Natura",
+    "organizationId": null,
+    "defaultCategory": "beleza",
+    "enabled": false,
+    "campaignsEnabled": false,
+    "catalogStatus": "NAO_ENCONTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "promofarma",
+    "displayName": "PromoFarma",
+    "organizationId": "6d69265c-6b83-4ff4-916f-95a75057947d",
+    "defaultCategory": "beleza",
+    "enabled": true,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_COM_CATALOGO_E_DESCONTOS"
+  },
+  {
+    "slug": "friopecas",
+    "displayName": "Friopeças",
+    "organizationId": "e36f5bbb-3e5f-42e2-be4c-6c32dac101c2",
+    "defaultCategory": "eletrodomesticos",
+    "enabled": true,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_COM_CATALOGO_E_DESCONTOS"
+  },
+  {
+    "slug": "soulier",
+    "displayName": "Soulier",
+    "organizationId": "07365f74-02b7-481f-bb71-98a4929240b6",
+    "defaultCategory": "moda",
+    "enabled": true,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_COM_CATALOGO_E_DESCONTOS"
+  },
+  {
+    "slug": "malwee",
+    "displayName": "Malwee",
+    "organizationId": "c364d4e3-56e2-4da9-a6ea-195716da559a",
+    "defaultCategory": "moda",
+    "enabled": true,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_COM_CATALOGO"
+  },
+  {
+    "slug": "lenovo",
+    "displayName": "Lenovo",
+    "organizationId": "2db74df3-f709-489e-819b-9212e698bd81",
+    "defaultCategory": "computadores",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_SEM_PRODUTOS_NO_MOMENTO"
+  },
+  {
+    "slug": "terabyte",
+    "displayName": "TeraByte",
+    "organizationId": "7ca3d59d-fd91-4759-82f4-cc4f4ce65d42",
+    "defaultCategory": "informatica",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_SEM_PRODUTOS_NO_MOMENTO"
+  },
+  {
+    "slug": "megamamute",
+    "displayName": "MegaMamute",
+    "organizationId": "0ca58119-99f6-4c8d-adb4-6f0769983109",
+    "defaultCategory": "informatica",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_SEM_PRODUTOS_NO_MOMENTO"
+  },
+  {
+    "slug": "xiaomi_brasil",
+    "displayName": "Xiaomi Brasil",
+    "organizationId": "e1d43df5-8c98-4f7a-9f75-e507ecbd649c",
+    "defaultCategory": "celulares-e-smartphones",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_SEM_PRODUTOS_NO_MOMENTO"
+  },
+  {
+    "slug": "walita",
+    "displayName": "Walita",
+    "organizationId": "1e871d07-56ef-4e82-8081-ac759a10e424",
+    "defaultCategory": "eletrodomesticos",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_SEM_PRODUTOS_NO_MOMENTO"
+  },
+  {
+    "slug": "mobly",
+    "displayName": "Mobly",
+    "organizationId": "cb4ebfb0-1586-446d-a86b-b894d92d4dea",
+    "defaultCategory": "casa-e-decoracao",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_SEM_PRODUTOS_NO_MOMENTO"
+  },
+  {
+    "slug": "lojas_rede",
+    "displayName": "Lojas REDE",
+    "organizationId": "06a294e8-956f-46ce-bb56-8f0fb6c09233",
+    "defaultCategory": "beleza",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_SEM_PRODUTOS_NO_MOMENTO"
+  },
+  {
+    "slug": "mais_mu",
+    "displayName": "Mais Mu",
+    "organizationId": "cea83ab5-dadb-43d0-ae6a-23843a813fda",
+    "defaultCategory": "esporte-e-lazer",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_CADASTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "simple_organic",
+    "displayName": "Simple Organic",
+    "organizationId": "e783798e-b219-48d6-9855-a7ad62d1d2c6",
+    "defaultCategory": "beleza",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_CADASTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "sestini",
+    "displayName": "Sestini",
+    "organizationId": "10e724d4-c30e-4d5a-993d-5d65efd1099e",
+    "defaultCategory": "moda",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_CADASTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "dyson",
+    "displayName": "Dyson",
+    "organizationId": "a463682f-09a7-420a-9858-1e9681591513",
+    "defaultCategory": "eletrodomesticos",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_CADASTRADA_NA_LOMADEE"
+  },
+  {
+    "slug": "shein",
+    "displayName": "Shein",
+    "organizationId": "5c9d64b4-a490-41d0-9106-26598526f600",
+    "defaultCategory": "moda",
+    "enabled": false,
+    "campaignsEnabled": true,
+    "catalogStatus": "ATIVA_CADASTRADA_NA_LOMADEE"
+  }
+]

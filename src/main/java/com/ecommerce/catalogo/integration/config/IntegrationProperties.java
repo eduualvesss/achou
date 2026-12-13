@@ -18,6 +18,7 @@ public class IntegrationProperties {
     private Affiliate affiliate = new Affiliate();
     private Lomadee lomadee = new Lomadee();
     private Awin awin = new Awin();
+    private Sync sync = new Sync();
     private Retailers retailers = new Retailers();
 
     public FilterApi getFilterApi() { return filterApi; }
@@ -34,6 +35,8 @@ public class IntegrationProperties {
     public void setLomadee(Lomadee lomadee) { this.lomadee = lomadee; }
     public Awin getAwin() { return awin; }
     public void setAwin(Awin awin) { this.awin = awin; }
+    public Sync getSync() { return sync; }
+    public void setSync(Sync sync) { this.sync = sync; }
     public Retailers getRetailers() { return retailers; }
     public void setRetailers(Retailers retailers) { this.retailers = retailers; }
 
@@ -103,16 +106,53 @@ public class IntegrationProperties {
     }
 
     public static class Lomadee {
+        private boolean enabled = true;
+        private boolean sandboxMode = false;
         private String apiUrl = "https://api.lomadee.com.br";
         private String apiKey = "";
         private String sourceId = "";
+        private String channelSlug = "";
+        private String whitelistPath = "";
+        private int maxGlobalRequestsPerMinute = 60;
+        private int maxProductRequestsPerMinute = 10;
+        private int maxProductsPerStore = 25;
+        private BigDecimal minDiscountPercentage = new BigDecimal("10.0");
 
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public boolean isSandboxMode() { return sandboxMode; }
+        public void setSandboxMode(boolean sandboxMode) { this.sandboxMode = sandboxMode; }
         public String getApiUrl() { return apiUrl; }
         public void setApiUrl(String apiUrl) { this.apiUrl = apiUrl; }
         public String getApiKey() { return apiKey; }
         public void setApiKey(String apiKey) { this.apiKey = apiKey; }
         public String getSourceId() { return sourceId; }
         public void setSourceId(String sourceId) { this.sourceId = sourceId; }
+        public String getChannelSlug() { return channelSlug; }
+        public void setChannelSlug(String channelSlug) { this.channelSlug = channelSlug; }
+        public String getWhitelistPath() { return whitelistPath; }
+        public void setWhitelistPath(String whitelistPath) { this.whitelistPath = whitelistPath; }
+        public int getMaxGlobalRequestsPerMinute() { return maxGlobalRequestsPerMinute; }
+        public void setMaxGlobalRequestsPerMinute(int maxGlobalRequestsPerMinute) { this.maxGlobalRequestsPerMinute = maxGlobalRequestsPerMinute; }
+        public int getMaxProductRequestsPerMinute() { return maxProductRequestsPerMinute; }
+        public void setMaxProductRequestsPerMinute(int maxProductRequestsPerMinute) { this.maxProductRequestsPerMinute = maxProductRequestsPerMinute; }
+        public int getMaxProductsPerStore() { return maxProductsPerStore; }
+        public void setMaxProductsPerStore(int maxProductsPerStore) { this.maxProductsPerStore = maxProductsPerStore; }
+        public BigDecimal getMinDiscountPercentage() { return minDiscountPercentage; }
+        public void setMinDiscountPercentage(BigDecimal minDiscountPercentage) { this.minDiscountPercentage = minDiscountPercentage; }
+    }
+
+    public static class Sync {
+        private boolean enabled = false;
+        private String cron = "0 */30 * * * *";
+        private int maxOffersPerProvider = 100;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getCron() { return cron; }
+        public void setCron(String cron) { this.cron = cron; }
+        public int getMaxOffersPerProvider() { return maxOffersPerProvider; }
+        public void setMaxOffersPerProvider(int maxOffersPerProvider) { this.maxOffersPerProvider = maxOffersPerProvider; }
     }
 
     public static class Awin {
@@ -243,6 +283,11 @@ public class IntegrationProperties {
         private String refreshToken = "";
         private String affiliateTool = "";
         private String affiliateWord = "";
+        private String searchTerms = "smartphone,notebook,smart tv,air fryer,fone bluetooth,tenis";
+        private String categoryIds = "";
+        private int maxItemsPerSync = 40;
+        private BigDecimal minDiscountPercentage = new BigDecimal("10.0");
+        private boolean requireGoodReputation = true;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -262,6 +307,16 @@ public class IntegrationProperties {
         public void setAffiliateTool(String affiliateTool) { this.affiliateTool = affiliateTool; }
         public String getAffiliateWord() { return affiliateWord; }
         public void setAffiliateWord(String affiliateWord) { this.affiliateWord = affiliateWord; }
+        public String getSearchTerms() { return searchTerms; }
+        public void setSearchTerms(String searchTerms) { this.searchTerms = searchTerms; }
+        public String getCategoryIds() { return categoryIds; }
+        public void setCategoryIds(String categoryIds) { this.categoryIds = categoryIds; }
+        public int getMaxItemsPerSync() { return maxItemsPerSync; }
+        public void setMaxItemsPerSync(int maxItemsPerSync) { this.maxItemsPerSync = maxItemsPerSync; }
+        public BigDecimal getMinDiscountPercentage() { return minDiscountPercentage; }
+        public void setMinDiscountPercentage(BigDecimal minDiscountPercentage) { this.minDiscountPercentage = minDiscountPercentage; }
+        public boolean isRequireGoodReputation() { return requireGoodReputation; }
+        public void setRequireGoodReputation(boolean requireGoodReputation) { this.requireGoodReputation = requireGoodReputation; }
     }
 
     public static class Amazon {

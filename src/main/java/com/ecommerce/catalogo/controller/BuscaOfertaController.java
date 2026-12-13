@@ -1,12 +1,16 @@
 package com.ecommerce.catalogo.controller;
 
 import com.ecommerce.catalogo.controller.dto.AmazonSiteStripeOfferRequest;
+import com.ecommerce.catalogo.controller.dto.MercadoLivreAffiliateOfferRequest;
 import com.ecommerce.catalogo.controller.dto.ShopeeAffiliateOfferRequest;
 import com.ecommerce.catalogo.exception.RegraDeNegocioException;
 import com.ecommerce.catalogo.integration.exception.ConnectorConfigurationException;
 import com.ecommerce.catalogo.integration.model.*;
 import com.ecommerce.catalogo.integration.service.OfferSearchOrchestratorService;
+import com.ecommerce.catalogo.integration.sync.AffiliateProviderSyncService;
+import com.ecommerce.catalogo.integration.sync.ProviderSyncReport;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,9 +29,16 @@ import java.util.Set;
 public class BuscaOfertaController {
 
     private final OfferSearchOrchestratorService orchestrator;
+    private final AffiliateProviderSyncService syncService;
 
     public BuscaOfertaController(OfferSearchOrchestratorService orchestrator) {
+        this(orchestrator, null);
+    }
+
+    @Autowired
+    public BuscaOfertaController(OfferSearchOrchestratorService orchestrator, AffiliateProviderSyncService syncService) {
         this.orchestrator = orchestrator;
+        this.syncService = syncService;
     }
 
     @GetMapping("/busca")
@@ -97,6 +108,36 @@ public class BuscaOfertaController {
             @RequestBody List<@Valid ShopeeAffiliateOfferRequest> requests
     ) {
         return ResponseEntity.ok(orchestrator.submitShopeeManualBatch(requests));
+    }
+
+    @PostMapping("/mercadolivre/manual")
+    public ResponseEntity<Map<String, Object>> cadastrarOfertaManualMercadoLivre(
+            @Valid @RequestBody MercadoLivreAffiliateOfferRequest request
+    ) {
+        return ResponseEntity.ok(orchestrator.submitMercadoLivreManualOffer(request));
+    }
+
+    @PostMapping("/mercadolivre/manual/lote")
+    public ResponseEntity<Map<String, Object>> cadastrarLoteManualMercadoLivre(
+            @RequestBody List<@Valid MercadoLivreAffiliateOfferRequest> requests
+    ) {
+        return ResponseEntity.ok(orchestrator.submitMercadoLivreManualBatch(requests));
+    }
+
+    @PostMapping("/sincronizar")
+    public ResponseEntity<Map<String, Object>> sincronizarProvedores(
+            @RequestParam(defaultValue = "ALL") String provedor,
+            @RequestParam(required = false) Integer limite
+    ) {
+        if (syncService == null) {
+            throw new RegraDeNegocioException("Serviço de sincronização de provedores não disponível");
+        }
+        List<ProviderSyncReport> reports = syncService.syncAll(provedor, limite);
+        return ResponseEntity.ok(Map.of(
+                "provedor", provedor,
+                "totalProvedores", reports.size(),
+                "reports", reports
+        ));
     }
 
     @GetMapping("/{loja}/{idExterno}")

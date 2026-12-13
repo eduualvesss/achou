@@ -57,6 +57,10 @@ public class LomadeeRetailerConnector extends AbstractRetailerConnector {
         this.objectMapper = objectMapper;
     }
 
+    protected String getStoreBrandId() {
+        return storeConfig.getBrandId();
+    }
+
     @Override
     public boolean hasRealCredentials() {
         IntegrationProperties.Lomadee lomadee = properties.getLomadee();
@@ -186,9 +190,16 @@ public class LomadeeRetailerConnector extends AbstractRetailerConnector {
         if (clean == null) {
             throw new com.ecommerce.catalogo.exception.RegraDeNegocioException("originalUrl é obrigatória para gerar link de afiliado");
         }
+        String channelSlug = properties.getLomadee().getChannelSlug();
         String sourceId = properties.getLomadee().getSourceId();
-        String effectiveSource = notBlank(sourceId) ? sourceId : "lomadee_pendente";
         String subId = notBlank(campaignSubId) ? campaignSubId : defaultSubId(null);
+        if (notBlank(channelSlug)) {
+            return "https://lmdee.link/deep/"
+                    + URLEncoder.encode(channelSlug.trim(), StandardCharsets.UTF_8).replace("+", "%20")
+                    + "?url=" + URLEncoder.encode(clean, StandardCharsets.UTF_8)
+                    + "&mdasc=" + URLEncoder.encode(subId, StandardCharsets.UTF_8);
+        }
+        String effectiveSource = notBlank(sourceId) ? sourceId : "lomadee_pendente";
         return "https://redir.lomadee.com/v2/deeplink?url="
                 + URLEncoder.encode(clean, StandardCharsets.UTF_8)
                 + "&sourceId=" + URLEncoder.encode(effectiveSource, StandardCharsets.UTF_8)

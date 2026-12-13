@@ -25,11 +25,11 @@ class ExpansaoApiIntegrationTest {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.components.retailerConnectors.details.totalRegistered").value(16));
+                .andExpect(jsonPath("$.components.retailerConnectors.details.totalRegistered").value(17));
 
         mockMvc.perform(get("/lojas"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(16)))
+                .andExpect(jsonPath("$", hasSize(17)))
                 .andExpect(jsonPath("$[0].retailer").value("SHOPEE"));
     }
 

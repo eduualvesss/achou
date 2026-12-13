@@ -74,7 +74,7 @@ class FilterApiIntegrationTest {
         mockMvc.perform(get("/api/v1/filter/stores")
                         .header("X-Internal-Api-Key", "secret-filter-test-key"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(16)));
+                .andExpect(jsonPath("$", hasSize(17)));
 
         // 3. Primeiro lote: envia oferta valida em modo REAL -> deve aprovar e persistir
         Instant now = Instant.now();

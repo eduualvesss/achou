@@ -7,6 +7,7 @@ import com.ecommerce.catalogo.integration.model.RetailerId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -14,6 +15,8 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
@@ -81,7 +84,7 @@ public class ConnectorResilienceExecutor {
                     throw lastException;
                 }
 
-                long delay = calcularBackoffComJitter(baseDelayMs, attempt);
+                long delay = resolveRetryDelayMs(ex, baseDelayMs, attempt);
                 log.warn("[{}] Falha transitória na tentativa {}/{} ({}). Aguardando {}ms antes do retry.",
                         retailer, attempt, maxAttempts, extrairMensagem(ex), delay);
                 sleeper.accept(delay);
@@ -180,6 +183,38 @@ public class ConnectorResilienceExecutor {
             return code == 429 || code == 408 || code >= 500;
         }
         return false;
+    }
+
+    private long resolveRetryDelayMs(Exception ex, long baseDelayMs, int attempt) {
+        if (ex instanceof RestClientResponseException rcre && rcre.getStatusCode().value() == 429) {
+            HttpHeaders headers = rcre.getResponseHeaders();
+            if (headers != null) {
+                long retryAfterMs = parseRetryAfterMs(headers.getFirst(HttpHeaders.RETRY_AFTER));
+                if (retryAfterMs > 0) {
+                    return Math.min(65_000L, retryAfterMs);
+                }
+            }
+        }
+        return calcularBackoffComJitter(baseDelayMs, attempt);
+    }
+
+    long parseRetryAfterMs(String headerValue) {
+        if (headerValue == null || headerValue.isBlank()) {
+            return -1L;
+        }
+        String trimmed = headerValue.trim();
+        try {
+            long seconds = Long.parseLong(trimmed);
+            return seconds > 0 ? seconds * 1000L : -1L;
+        } catch (NumberFormatException ignored) {
+            try {
+                Instant target = ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+                long diff = target.toEpochMilli() - clock.millis();
+                return diff > 0 ? diff : -1L;
+            } catch (Exception ignoredDate) {
+                return -1L;
+            }
+        }
     }
 
     private long calcularBackoffComJitter(long baseDelayMs, int attempt) {

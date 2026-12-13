@@ -24,7 +24,8 @@ public enum RetailerId {
     ELECTROLUX("Electrolux"),
     POLISHOP("Polishop"),
     OSTER("Oster"),
-    PHILCO("Philco");
+    PHILCO("Philco"),
+    LOMADEE("Lomadee");
 
     private final String displayName;
 
