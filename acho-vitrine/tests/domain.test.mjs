@@ -19,6 +19,7 @@ import {
   isShopeeShortLink,
   classifyShopeeInput,
   buildShopeeSupportShareData,
+  isRareLowestPrice,
 } from '../public/domain.js';
 import {
   buildAmazonSiteStripeUrl,
@@ -137,9 +138,12 @@ test('busca inteligente por produtos: airfyers, mousepad, tv e multi-token', () 
     {...base, id: 'reg-1', title: 'Fone Bluetooth Comum', category: 'Áudio e vídeo', heat: 95, updatedAt: new Date(Date.now() + 60000).toISOString()},
     {...base, id: 'shp-12', store: 'Shopee', title: 'Fone Bluetooth', category: 'Áudio e vídeo', heat: 80, campaignBadge: '12.12'},
   ];
-  assert.deepEqual(filterOffers(campCatalog, {sort: 'recent'}).map(o => o.id), ['shp-12', 'reg-1']);
-  assert.deepEqual(filterOffers(campCatalog, {campaign: '12.12'}).map(o => o.id), ['shp-12']);
-  assert.deepEqual(filterOffers(campCatalog, {q: 'fone bluetooth'}).map(o => o.id), ['shp-12', 'reg-1']);
+  assert.deepEqual(filterOffers(campCatalog, {sort: 'recent'}).map(o => o.id), ['reg-1', 'shp-12']);
+  assert.deepEqual(filterOffers(campCatalog, {q: 'fone bluetooth'}).map(o => o.id), ['reg-1', 'shp-12']);
+
+  assert.equal(isRareLowestPrice({...base, price: 180, lowestPrice90d: 180, medianPrice30d: 250, discountVerified: true}), true);
+  assert.equal(isRareLowestPrice({...base, price: 250, lowestPrice90d: 250, medianPrice30d: 250, discountVerified: true}), false);
+  assert.equal(isRareLowestPrice({...base, price: 180, lowestPrice90d: 180, medianPrice30d: 250, discountVerified: false}), false);
 });
 
 test('public/domain.js não expõe ID Shopee e helpers SiteStripe Shopee ficam no servidor', () => {

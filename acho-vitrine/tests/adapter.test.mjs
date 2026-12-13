@@ -299,7 +299,7 @@ test('freshnessBadge server-side NOVO/ATUALIZADO e applyOfferQuery com ordenacao
   assert.deepEqual(applyOfferQuery(list, {onlyFreeShipping: 'true', category: 'informatica,games', minPrice: '200'}, nowMs).map(o => o.id), ['a']);
 });
 
-test('adapta SHOPEE_CURATED_12_12 com selo 12.12 e normaliza URLs de imagem da Shopee', () => {
+test('adapta registros legados de campanha 12.12 sem emitir selo 12.12 e normaliza URLs de imagem da Shopee', () => {
   const {offers} = normalizeOffers({
     content: [
       {
@@ -345,10 +345,55 @@ test('adapta SHOPEE_CURATED_12_12 com selo 12.12 e normaliza URLs de imagem da S
     ],
   });
   assert.equal(offers.length, 4);
-  assert.equal(offers[0].campaignBadge, '12.12');
+  assert.equal(offers[0].campaignBadge, undefined);
+  assert.equal(offers[0].type, 'Curadoria Shopee');
   assert.equal(offers[0].imageUrl, 'https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3');
   assert.equal(offers[1].campaignBadge, undefined);
   assert.equal(offers[1].imageUrl, 'https://down-br.img.susercontent.com/file/sg-11134201-7rffm-m4f5wo6pi7mjaa');
-  assert.equal(offers[2].campaignBadge, '12.12');
+  assert.equal(offers[2].campaignBadge, undefined);
   assert.equal(offers[3].campaignBadge, undefined);
+});
+
+test('exibe nome real da marca para ofertas LOMADEE e Mercado Livre para MERCADO_LIVRE', () => {
+  const {offers} = normalizeOffers({
+    content: [
+      {
+        ...filtrada,
+        id: 'lmd-1',
+        retailer: 'LOMADEE',
+        externalId: 'friopecas:1034307',
+        connectorSource: 'LOMADEE_API_V3',
+        title: 'Ar Condicionado Split Philco',
+        sellerName: 'Friopeças',
+        urlOriginal: 'https://www.friopecas.com.br/p/1',
+        urlAffiliate: 'https://lmdee.link/deep/acho-ofertas?url=https%3A%2F%2Fwww.friopecas.com.br%2Fp%2F1&mdasc=acho_friopecas',
+      },
+      {
+        ...filtrada,
+        id: 'lmd-2',
+        retailer: 'LOMADEE',
+        externalId: 'promofarma:99',
+        connectorSource: 'LOMADEE_API_V3',
+        title: 'Protetor Solar FPS 70',
+        sellerName: 'PromoFarma',
+        urlOriginal: 'https://www.promofarma.com.br/p/99',
+        urlAffiliate: 'https://lmdee.link/deep/acho-ofertas?url=https%3A%2F%2Fwww.promofarma.com.br%2Fp%2F99&mdasc=acho_promofarma',
+      },
+      {
+        ...filtrada,
+        id: 'ml-1',
+        retailer: 'MERCADO_LIVRE',
+        externalId: 'MLB1027172667',
+        connectorSource: 'MERCADO_LIVRE_AFFILIATE',
+        title: 'Apple iPhone 15 128 GB Azul',
+        sellerName: 'Apple Oficial',
+        urlOriginal: 'https://www.mercadolivre.com.br/apple-iphone-15/p/MLB1027172667',
+        urlAffiliate: 'https://meli.la/23RXCoa',
+      },
+    ],
+  });
+  assert.equal(offers.length, 3);
+  assert.equal(offers[0].store, 'Friopeças');
+  assert.equal(offers[1].store, 'PromoFarma');
+  assert.equal(offers[2].store, 'Mercado Livre');
 });

@@ -1,11 +1,11 @@
 /**
- * Importador de ofertas Shopee (Flash Sale / 12.12 / Ofertas do Dia / Cupons) para api-busca.
+ * Importador de ofertas Shopee (Flash Sale / Ofertas do Dia / Cupons) para api-busca.
  *
  * Uso:
- *   SEARCH_SERVICE_URL=http://localhost:8080 FILTER_INTERNAL_API_KEY=... node scripts/shopee-import.mjs ofertas-1212.json --campaign=12.12
- *   node scripts/shopee-import.mjs ofertas-1212.json --dry-run
+ *   SEARCH_SERVICE_URL=http://localhost:8080 FILTER_INTERNAL_API_KEY=... node scripts/shopee-import.mjs ofertas-shopee.json
+ *   node scripts/shopee-import.mjs ofertas-shopee.json --dry-run
  *
- * Snippet para rodar no Console do Chrome logado em shopee.com.br (flash_sale, m/12-12 ou m/cupons-diarios):
+ * Snippet para rodar no Console do Chrome logado em shopee.com.br (flash_sale ou m/cupons-diarios):
  * (() => {
  *   const parseBRL = t => { const m = String(t || '').match(/[\d.]+,\d{2}/); return m ? Number(m[0].replace(/\./g, '').replace(',', '.')) : null; };
  *   const normImg = s => !s ? null : (/^[a-z0-9_-]{20,}$/i.test(s) ? 'https://down-br.img.susercontent.com/file/' + s.replace(/_tn$/, '') : s.replace(/^\/\//, 'https://').replace(/^http:\/\//i, 'https://'));
@@ -24,7 +24,7 @@
  *     const imgEl = box.querySelector('img');
  *     const imageUrl = normImg(imgEl?.currentSrc || imgEl?.src || imgEl?.dataset?.src);
  *     if (!title || !currentPrice || !originalPrice || originalPrice <= currentPrice || !imageUrl) continue;
- *     out.push({ productUrl: `https://shopee.com.br/product/${m[1]}/${m[2]}`, externalId: m[2], sellerId: m[1], title, currentPrice, originalPrice, imageUrl, inStock: true, campaignTag: '12.12', officialStore: /mall|oficial/i.test(box.innerText) });
+ *     out.push({ productUrl: `https://shopee.com.br/product/${m[1]}/${m[2]}`, externalId: m[2], sellerId: m[1], title, currentPrice, originalPrice, imageUrl, inStock: true, officialStore: /mall|oficial/i.test(box.innerText) });
  *   }
  *   copy(JSON.stringify(out, null, 2)); console.log('Copiado para clipboard:', out.length);
  * })();
@@ -69,11 +69,11 @@ function isValidQualityOffer(item) {
 const args = process.argv.slice(2);
 const filePath = args.find(a => !a.startsWith('--'));
 if (!filePath) {
-  console.error('Uso: node scripts/shopee-import.mjs <arquivo.json> [--campaign=12.12] [--dry-run]');
+  console.error('Uso: node scripts/shopee-import.mjs <arquivo.json> [--campaign=<tag>] [--dry-run]');
   process.exit(1);
 }
 const campaignFlag = args.find(a => a.startsWith('--campaign='));
-const campaignTag = campaignFlag ? campaignFlag.split('=')[1] : '12.12';
+const campaignTag = campaignFlag ? campaignFlag.split('=')[1] : null;
 const dryRun = args.includes('--dry-run');
 
 const rawList = JSON.parse(await readFile(filePath, 'utf8'));
@@ -84,11 +84,12 @@ if (!Array.isArray(rawList)) {
 
 const validItems = [];
 for (const raw of rawList) {
+  const resolvedCampaignTag = raw?.campaignTag || campaignTag;
   const normalized = {
     ...raw,
     imageUrl: normalizeImage(raw?.imageUrl),
     inStock: raw?.inStock ?? true,
-    campaignTag: raw?.campaignTag || campaignTag,
+    ...(resolvedCampaignTag ? {campaignTag: resolvedCampaignTag} : {}),
   };
   if (isValidQualityOffer(normalized)) validItems.push(normalized);
 }

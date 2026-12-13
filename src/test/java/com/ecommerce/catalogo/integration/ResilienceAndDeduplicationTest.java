@@ -279,7 +279,7 @@ class ResilienceAndDeduplicationTest {
     }
 
     @Test
-    void interleaveByRetailerDevePriorizarPesoDaShopeeE1212NoRoundRobin() {
+    void interleaveByRetailerDevePriorizarPesoDaShopeeELojaOficialNoRoundRobin() {
         Instant now = fixedClock.instant();
         var pricing = normalizer.buildPricing(new BigDecimal("49.90"), new BigDecimal("99.90"), "BRL", null, null, false);
         var stock = new UnifiedOffer.Stock(true, 10);
@@ -290,8 +290,8 @@ class ResilienceAndDeduplicationTest {
                 "s1", RetailerId.SHOPEE, "SHOPEE_CURATED", DataSourceMode.REAL, "s1", null, null, "Shopee Comum",
                 "https://shopee.com.br/product/1/1", "https://s.shopee.com.br/s1",
                 "https://down-br.img.susercontent.com/file/a", pricing, null, cat, null, null, null, stock, ts, "h1");
-        UnifiedOffer shp1212 = new UnifiedOffer(
-                "s2", RetailerId.SHOPEE, "SHOPEE_CURATED_12_12", DataSourceMode.REAL, "s2", null, null, "Shopee 12.12",
+        UnifiedOffer shpLegacyTag = new UnifiedOffer(
+                "s2", RetailerId.SHOPEE, "SHOPEE_CURATED", DataSourceMode.REAL, "s2", null, null, "Shopee Curada",
                 "https://shopee.com.br/product/1/2", "https://s.shopee.com.br/s2",
                 "https://down-br.img.susercontent.com/file/b", pricing, null, cat, null, null, null, stock, ts, "h2");
         UnifiedOffer shpOfficial = new UnifiedOffer(
@@ -314,10 +314,10 @@ class ResilienceAndDeduplicationTest {
                 "https://m.media-amazon.com/images/b.jpg", pricing, null, cat, null, null, null, stock, ts, "ha2");
 
         List<UnifiedOffer> mixed = com.ecommerce.catalogo.integration.service.OfferSearchOrchestratorService
-                .interleaveByRetailer(List.of(shpRegular, shp1212, shpOfficial, shpExtra, amz1, amz2), 4, 3);
+                .interleaveByRetailer(List.of(shpRegular, shpLegacyTag, shpOfficial, shpExtra, amz1, amz2), 4, 3);
 
         assertThat(mixed).hasSize(4);
-        assertThat(mixed).extracting(UnifiedOffer::externalId).containsExactly("s2", "s3", "s1", "a1");
+        assertThat(mixed).extracting(UnifiedOffer::externalId).containsExactly("s3", "s1", "s2", "a1");
     }
 }
 

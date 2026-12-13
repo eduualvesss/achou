@@ -692,9 +692,6 @@ public class FilterBatchEvaluationService {
     }
 
     private boolean isManualOffer(OfertaExterna existing, Instant now) {
-        if ("SHOPEE_CURATED_12_12".equalsIgnoreCase(existing.getFonteConector())) {
-            return true;
-        }
         return existing.getExpiraEm() != null && existing.getExpiraEm().isAfter(now.plus(24, ChronoUnit.HOURS));
     }
 

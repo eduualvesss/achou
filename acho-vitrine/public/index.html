@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Achô — curadoria inteligente de ofertas em tempo real para comprar com informação.">
-<meta name="theme-color" content="#b7ff3c">
+<meta name="description" content="Achô — vitrine pública de ofertas reais selecionadas para comprar com calma e informação.">
+<meta name="theme-color" content="#5A0E5E">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Achô">
 <meta property="og:title" content="Achô — Achô, economizou! Ofertas reais em tempo real">
-<meta property="og:description" content="Curadoria inteligente de ofertas em tempo real com filtro antifraude, lojas oficiais verificadas e busca integrada na Amazon e Shopee Brasil.">
+<meta property="og:description" content="Ofertas reais com comparação de histórico de preços e busca integrada nas principais lojas.">
 <meta property="og:url" content="https://acho-ofertas.vercel.app">
 <meta property="og:image" content="https://acho-ofertas.vercel.app/images/og-share.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Achô — Achô, economizou!">
-<meta name="twitter:description" content="Ofertas reais em tempo real com filtro antifraude e busca oficial na Amazon e Shopee Brasil.">
+<meta name="twitter:description" content="Ofertas reais selecionadas para você comprar com calma e economia.">
 <meta name="twitter:image" content="https://acho-ofertas.vercel.app/images/og-share.png">
 <title>Achô. | Seu próximo achado</title>
 <link rel="icon" href="/images/mark.svg" type="image/svg+xml">
@@ -25,140 +25,44 @@
 
 <header class="site-header" id="siteHeader">
   <div class="nav wrap">
-    <a class="brand" href="/"><img src="/images/logo.svg?v=2" alt="Achô — ofertas e promoções" width="172" height="68"></a>
-    <form id="searchForm" class="search" role="search">
-      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" type="search" placeholder="Buscar produtos: air fryer, mouse, mousepad, TV..." aria-label="Buscar ofertas por produto" autocomplete="off" enterkeyhint="search">
-      <kbd aria-hidden="true">/</kbd>
-      <button id="searchSubmit" class="search-submit" type="submit">Buscar</button>
-    </form>
-    <button id="saved" class="saved-btn" type="button" aria-pressed="false">
-      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
-      <span class="saved-label">Salvos</span> <span id="count" class="count">0</span>
-    </button>
+    <div class="nav-top">
+      <a class="brand" href="/"><img src="/images/logo.svg?v=2" alt="Achô — ofertas e promoções" width="132" height="52"></a>
+      <button id="supportBtn" class="support-btn" type="button">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        <span>Apoiar o Achô</span>
+      </button>
+    </div>
+    <div class="nav-bar">
+      <form id="searchForm" class="search" role="search">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="Buscar produtos: air fryer, mouse, TV..." aria-label="Buscar ofertas por produto" autocomplete="off" enterkeyhint="search">
+        <kbd aria-hidden="true">/</kbd>
+        <button id="searchSubmit" class="search-submit" type="submit">Buscar</button>
+      </form>
+      <button id="saved" class="saved-btn" type="button" aria-pressed="false" aria-label="Ver ofertas salvas">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
+        <span class="saved-label">Salvos</span>
+        <span id="count" class="count">0</span>
+      </button>
+    </div>
   </div>
 </header>
 
 <button id="fresh" class="fresh" type="button" hidden></button>
 
 <main class="wrap">
-  <section class="hero" aria-labelledby="heroTitle">
-    <div class="hero-copy">
-      <p class="eyebrow"><span class="pulse" aria-hidden="true"></span>CURADORIA INTELIGENTE DE OFERTAS</p>
-      <h1 id="heroTitle"><span class="h1-line">Achô,</span><span class="h1-line"><em>economizou!</em></span></h1>
-      <p class="lead">As melhores oportunidades em um só lugar. Compare, descubra e compre com inteligência.</p>
-      <div class="hero-actions">
-        <a class="btn btn-plum" href="#vitrine">Explorar ofertas <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
-        <button id="heroHot" class="btn btn-ghost-plum" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4 0-7-2.7-7-6.5 0-3.4 2.5-5.3 3.5-8.5 1.6 1.4 2.4 3 2.5 4.5C12.5 9 13.5 6.5 13 3c3.5 2.3 6 6.3 6 11 0 4-3 7-7 7z"/></svg> Só as quentes</button>
-      </div>
-      <div class="stats" aria-live="polite">
-        <div class="stat"><strong id="statTotal"><span class="sk sk-num"></span></strong><span>ofertas ativas</span></div>
-        <div class="stat"><strong id="statMax"><span class="sk sk-num"></span></strong><span>maior desconto</span></div>
-        <div class="stat"><strong id="statStores"><span class="sk sk-num"></span></strong><span>lojas</span></div>
-      </div>
+  <section class="welcome-strip" aria-labelledby="heroTitle">
+    <div class="welcome-main">
+      <h1 id="heroTitle">Achô, <em>economizou!</em></h1>
+      <p class="welcome-lead">Ofertas reais selecionadas para você comparar e comprar com tranquilidade.</p>
     </div>
-    <div class="hero-art" aria-hidden="true">
-      <svg class="hero-svg" viewBox="0 0 440 320">
-        <defs><linearGradient id="tagGrad" x2="1" y2="1"><stop stop-color="#ff9b78"/><stop offset="1" stop-color="#ff6046"/></linearGradient></defs>
-        <circle class="hs-ring" cx="382" cy="320" r="170" fill="none" stroke="#5A0E5E" stroke-width="2" stroke-dasharray="3 11" stroke-linecap="round" opacity=".45"/>
-        <circle class="hs-blob" cx="382" cy="320" r="130" fill="#5A0E5E"/>
-        <g class="hs-coin"><circle cx="372" cy="62" r="26" fill="#5A0E5E"/><g fill="none" stroke="#B7FF3C" stroke-width="4.5" stroke-linecap="round"><circle cx="364" cy="54" r="4.5"/><circle cx="380" cy="70" r="4.5"/><path d="M363 72l18-20"/></g></g>
-        <g transform="translate(215 154) rotate(26)">
-          <g class="hs-tag">
-            <path d="M-70-90H35L94-31V95Q94 110 79 110H-70Q-85 110-85 95V-75Q-85-90-70-90Z" fill="#3E0741" opacity=".28" transform="translate(10 11)"/>
-            <path d="M-70-90H35L94-31V95Q94 110 79 110H-70Q-85 110-85 95V-75Q-85-90-70-90Z" fill="url(#tagGrad)"/>
-            <circle cx="40" cy="-55" r="11" fill="#5A0E5E"/>
-            <path class="hs-string" d="M40-55C15-100 55-151 88-126S91-61 40-55" stroke="#5A0E5E" stroke-width="7" stroke-linecap="round" fill="none"/>
-            <g fill="none" stroke="#FFF8EE" stroke-width="12" stroke-linecap="round"><circle cx="-31" cy="-13" r="15"/><circle cx="38" cy="62" r="15"/><path d="M-35 66L42-13"/></g>
-          </g>
-        </g>
-        <g class="hs-sparks" stroke="#5A0E5E" stroke-width="10" stroke-linecap="round"><path d="M88 72L75 51"/><path d="M60 106l-25-8"/><path d="M119 53l-4-26"/></g>
-      </svg>
+    <div class="welcome-stats" aria-live="polite">
+      <span class="welcome-stat"><strong id="statTotal"><span class="sk sk-num"></span></strong> ofertas ativas</span>
+      <span class="meta-sep" aria-hidden="true">·</span>
+      <span class="welcome-stat">até <strong id="statMax"><span class="sk sk-num"></span></strong> off</span>
+      <span class="meta-sep" aria-hidden="true">·</span>
+      <span class="welcome-stat"><strong id="statStores"><span class="sk sk-num"></span></strong> lojas</span>
     </div>
-  </section>
-
-  <div class="status-row">
-    <p id="mode" role="status" class="status loading"><span class="dot"></span><span>Buscando as ofertas coletadas…</span></p>
-    <button id="refreshNow" class="refresh-btn" type="button" title="Acionar coleta em tempo real nas lojas"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span>Atualizar agora</span></button>
-  </div>
-
-  <div class="affiliate-strips">
-    <section class="amazon-strip" id="amazonStrip" aria-labelledby="amazonStripTitle">
-      <div class="amazon-strip-head">
-        <div class="amazon-strip-title-wrap">
-          <span class="amazon-badge">Amazon · SiteStripe</span>
-          <h2 id="amazonStripTitle">SiteStripe do Achô · Busque ou cole um produto da Amazon</h2>
-          <span class="amazon-share-pill">Compartilhamento ativo</span>
-        </div>
-        <p class="amazon-disclaimer">Vai comprar algo na Amazon? Busque aqui ou cole o link do produto para gerar seu link de apoio — você paga o mesmo preço e ajuda o Achô.</p>
-      </div>
-      <form id="amazonForm" class="amazon-form">
-        <label class="amazon-input-wrap" for="amazonQuery">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="amazonQuery" type="search" placeholder="Busque um produto ou cole o link da Amazon (ex.: amazon.com.br/dp/... ou a.co/d/...)" aria-label="Buscar ou converter link da Amazon Brasil pelo SiteStripe do Achô" autocomplete="off" enterkeyhint="search">
-        </label>
-        <div class="amazon-form-actions">
-          <button id="amazonGo" class="btn btn-plum" type="submit">Abrir na Amazon <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
-          <button id="amazonConvert" class="btn btn-lime" type="button" title="Converter link ou produto Amazon para link SiteStripe de apoio"><span>Gerar link de apoio</span></button>
-          <button id="amazonCopy" class="btn btn-outline" type="button" title="Copiar link de associado Amazon SiteStripe"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg><span>Copiar link</span></button>
-          <button id="amazonShare" class="btn btn-outline" type="button" title="Compartilhar link da busca Amazon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>Compartilhar</span></button>
-        </div>
-      </form>
-      <div id="amazonPreview" class="amazon-preview" hidden>
-        <div class="amazon-preview-info">
-          <span id="amazonPreviewStatus" class="amazon-preview-badge">Link SiteStripe pronto</span>
-          <p id="amazonPreviewNote" class="amazon-preview-note">Link direto com seu apoio ativado na Amazon Brasil.</p>
-          <code id="amazonPreviewUrl" class="amazon-preview-url"></code>
-        </div>
-        <div class="amazon-preview-actions">
-          <a id="amazonPreviewOpen" class="btn btn-lime" href="/api/amazon/go?shortcut=deals" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
-          <button id="amazonPreviewCopy" class="btn btn-outline" type="button">Copiar link</button>
-          <a id="amazonPreviewWa" class="btn btn-outline wa-wide" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-        </div>
-      </div>
-      <div id="amazonShortcuts" class="amazon-shortcuts" aria-label="Atalhos Amazon SiteStripe"></div>
-    </section>
-
-    <section class="shopee-strip" id="shopeeStrip" aria-labelledby="shopeeStripTitle">
-      <div class="amazon-strip-head">
-        <div class="amazon-strip-title-wrap">
-          <span class="shopee-badge">Shopee · SiteStripe</span>
-          <h2 id="shopeeStripTitle">SiteStripe da Shopee · Busque promoções, cupons ou cole um link</h2>
-          <span class="amazon-share-pill">Compartilhamento ativo</span>
-        </div>
-        <p class="amazon-disclaimer">Vai comprar algo na Shopee? Busque produtos, promoções, cupons ou cole o link oficial para gerar seu link de apoio pelo mesmo preço.</p>
-      </div>
-      <form id="shopeeForm" class="amazon-form">
-        <label class="amazon-input-wrap" for="shopeeQuery">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="shopeeQuery" type="search" placeholder="Busque um produto ou cole o link da Shopee (ex.: shopee.com.br/... ou s.shopee.com.br/...)" aria-label="Buscar ou converter link da Shopee Brasil pelo SiteStripe do Achô" autocomplete="off" enterkeyhint="search">
-        </label>
-        <div class="amazon-form-actions">
-          <button id="shopeeGo" class="btn btn-plum" type="submit">Abrir na Shopee <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
-          <button id="shopeeConvert" class="btn btn-lime" type="button" title="Converter link ou produto Shopee para link de afiliado do Achô"><span>Gerar link de apoio</span></button>
-          <button id="shopeeCopy" class="btn btn-outline" type="button" title="Copiar link de afiliado Shopee"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg><span>Copiar link</span></button>
-          <button id="shopeeShare" class="btn btn-outline" type="button" title="Compartilhar link da busca Shopee"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>Compartilhar</span></button>
-        </div>
-      </form>
-      <div id="shopeePreview" class="amazon-preview" hidden>
-        <div class="amazon-preview-info">
-          <span id="shopeePreviewStatus" class="amazon-preview-badge">Link Shopee pronto</span>
-          <p id="shopeePreviewNote" class="amazon-preview-note">Link direto com seu apoio ativado na Shopee Brasil.</p>
-          <code id="shopeePreviewUrl" class="amazon-preview-url"></code>
-        </div>
-        <div class="amazon-preview-actions">
-          <a id="shopeePreviewOpen" class="btn btn-lime" href="/api/shopee/go?shortcut=deals" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
-          <button id="shopeePreviewCopy" class="btn btn-outline" type="button">Copiar link</button>
-          <a id="shopeePreviewWa" class="btn btn-outline wa-wide" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-        </div>
-      </div>
-      <div id="shopeeShortcuts" class="amazon-shortcuts" aria-label="Atalhos Shopee SiteStripe"></div>
-    </section>
-  </div>
-
-  <section class="quick-search-bar" aria-label="Buscas populares de produtos">
-    <span class="quick-search-label">Buscar produto:</span>
-    <div id="quickSearches" class="quick-searches"></div>
   </section>
 
   <nav class="category-bar" id="categories" aria-label="Categorias">
@@ -183,7 +87,7 @@
           <label class="field"><span class="field-label">Desconto mínimo <output id="discountValue">0%</output></span><input id="discount" type="range" min="0" max="90" step="5" value="0"></label>
           <div class="explain">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.4 3 7.7 7 9 4-1.3 7-4.6 7-9V6z"/></svg>
-            <div><strong>Preço não é tudo.</strong><p>Lojas oficiais verificadas pelo varejo e aprovadas no filtro do Achô recebem risco baixo; vendedores terceiros seguem auditoria de histórico e reputação.</p></div>
+            <div><strong>Como avaliamos</strong><p>Conferimos histórico de preços, avaliações e sinais do vendedor antes de exibir cada promoção.</p></div>
           </div>
         </div>
       </div>
@@ -191,24 +95,27 @@
 
     <div class="results">
       <div class="resulthead">
-        <div>
-          <p class="eyebrow">O GARIMPO DO DIA</p>
-          <h2 id="heading">Ofertas selecionadas</h2>
-          <p id="total" class="total" aria-live="polite"><span class="sk sk-line w-140"></span></p>
+        <div class="resulthead-top">
+          <div class="resulthead-title">
+            <div class="heading-line">
+              <h2 id="heading">Ofertas selecionadas</h2>
+              <span id="updatedAgo" class="updated-ago" aria-live="polite"></span>
+            </div>
+            <p id="total" class="total" aria-live="polite"><span class="sk sk-line w-140"></span></p>
+          </div>
+          <div class="result-controls">
+            <label class="field sort"><span class="field-label">Ordenar</span><span class="select"><select id="sort"><option value="recent" selected>Mais recentes</option><option value="score">Destaque</option><option value="price_asc">Menor preço</option><option value="price_desc">Maior preço</option><option value="discount">Maior desconto</option></select></span></label>
+          </div>
         </div>
-        <div class="result-controls">
-          <label class="field page-size"><span class="field-label">Exibir</span><span class="select"><select id="pageSize"><option value="15">15 por vez</option><option value="20" selected>20 por vez</option><option value="30">30 por vez</option><option value="40">40 por vez</option><option value="60">60 por vez</option><option value="all">Todas</option></select></span></label>
-          <label class="field sort"><span class="field-label">Ordenar</span><span class="select"><select id="sort"><option value="recent" selected>Mais recentes</option><option value="score">Destaque</option><option value="price_asc">Menor preço</option><option value="price_desc">Maior preço</option><option value="discount">Maior desconto</option></select></span></label>
+        <div class="quick-filters" aria-label="Filtros rápidos">
+          <button id="hot" class="chip chip-toggle" type="button" aria-pressed="false">Ofertas quentes</button>
+          <button id="onlyWithCoupon" class="chip chip-toggle" type="button" aria-pressed="false">Com cupom</button>
+          <button id="onlyFreeShipping" class="chip chip-toggle" type="button" aria-pressed="false">Frete grátis</button>
+          <button id="searchLiveBtn" class="chip chip-search-live" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Buscar nas lojas</span></button>
+          <div id="active" class="active-filters" aria-label="Filtros ativos"></div>
         </div>
       </div>
-      <div class="toolbar">
-        <button id="campaign1212" class="chip chip-campaign" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg> 12.12 Shopee</button>
-        <button id="hot" class="chip chip-hot" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4 0-7-2.7-7-6.5 0-3.4 2.5-5.3 3.5-8.5 1.6 1.4 2.4 3 2.5 4.5C12.5 9 13.5 6.5 13 3c3.5 2.3 6 6.3 6 11 0 4-3 7-7 7z"/></svg> Só ofertas quentes</button>
-        <button id="onlyWithCoupon" class="chip chip-toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V6h18v3a3 3 0 0 0 0 6v3H3v-3a3 3 0 0 0 0-6z"/><path d="M14 6v2M14 11v2M14 16v2"/></svg> Só com cupom</button>
-        <button id="onlyFreeShipping" class="chip chip-toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg> Frete grátis</button>
-        <button id="searchLiveBtn" class="chip chip-search-live" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Buscar nas lojas</span></button>
-        <div id="active" class="active-filters" aria-label="Filtros ativos"></div>
-      </div>
+
       <div id="cards" class="cards" aria-busy="true">
         <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
         <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
@@ -218,10 +125,9 @@
         <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
         <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
         <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
-        <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
-        <div class="offer sk-card" aria-hidden="true"><div class="sk sk-media"></div><div class="sk-body"><span class="sk sk-line w-40"></span><span class="sk sk-line w-90"></span><span class="sk sk-line w-60"></span><span class="sk sk-line w-50 tall"></span><span class="sk sk-btn"></span></div></div>
       </div>
-      <button id="more" class="btn btn-outline more" type="button" hidden>Mostrar mais</button>
+
+      <button id="more" class="btn btn-outline more" type="button" hidden>Carregar mais ofertas</button>
     </div>
   </section>
 </main>
@@ -229,10 +135,13 @@
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div>
-      <span class="brand footer-brand"><img src="/images/logo.svg?v=2" alt="Achô — ofertas e promoções" width="144" height="57"></span>
+      <span class="brand footer-brand"><img src="/images/logo.svg?v=2" alt="Achô — ofertas e promoções" width="132" height="52"></span>
       <p class="footer-tag">Encontrar é bom. <em>Escolher bem é melhor.</em></p>
     </div>
-    <p class="footer-note">O Achô não realiza vendas. Preços e disponibilidade podem mudar na loja. Links de afiliado (Amazon, Shopee e parceiros) podem gerar comissão sem custo extra para você.</p>
+    <div class="footer-right">
+      <p class="footer-note">O Achô não realiza vendas. Preços e disponibilidade podem mudar na loja. Links de afiliado (Amazon, Shopee e parceiros) podem gerar comissão sem custo extra para você.</p>
+      <button id="footerSupportBtn" class="footer-support-link" type="button">Gerar link de apoio (Amazon e Shopee)</button>
+    </div>
   </div>
 </footer>
 
@@ -242,6 +151,84 @@
 <dialog id="detail" class="detail" aria-labelledby="detailTitle">
   <button id="close" class="icon-btn close" type="button" aria-label="Fechar detalhes"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   <div id="detailBody" class="detail-body"></div>
+</dialog>
+
+<dialog id="supportModal" class="detail support-modal" aria-labelledby="supportTitle">
+  <button id="closeSupport" class="icon-btn close" type="button" aria-label="Fechar gerador de link de apoio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <div class="support-modal-body">
+    <div class="support-modal-head">
+      <h2 id="supportTitle">Apoiar o Achô</h2>
+      <p class="support-modal-lead">Vai comprar na Amazon ou na Shopee? Busque o produto ou cole o link da loja abaixo para gerar seu link de apoio — você paga exatamente o mesmo preço e ajuda a manter o Achô no ar por meio de links de afiliado.</p>
+    </div>
+    <div class="support-tabs" role="tablist" aria-label="Escolher loja para gerar link de apoio">
+      <button id="tabAmazon" class="support-tab" type="button" role="tab" aria-selected="true" aria-controls="panelAmazon">Amazon Brasil</button>
+      <button id="tabShopee" class="support-tab" type="button" role="tab" aria-selected="false" aria-controls="panelShopee">Shopee Brasil</button>
+    </div>
+
+    <section id="panelAmazon" class="support-panel" role="tabpanel" aria-labelledby="tabAmazon">
+      <form id="amazonForm" class="support-form">
+        <label class="support-input-wrap" for="amazonQuery">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="amazonQuery" type="search" placeholder="Produto ou link da Amazon (ex.: amazon.com.br/dp/... ou a.co/d/...)" aria-label="Buscar ou converter link da Amazon Brasil para apoiar o Achô" autocomplete="off" enterkeyhint="search">
+        </label>
+        <div class="support-form-actions">
+          <button id="amazonGo" class="btn btn-plum" type="submit">Abrir na Amazon <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
+          <button id="amazonConvert" class="btn btn-outline" type="button">Gerar link de apoio</button>
+          <button id="amazonCopy" class="btn btn-outline" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg><span>Copiar link</span></button>
+          <button id="amazonShare" class="btn btn-outline" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>Compartilhar</span></button>
+        </div>
+      </form>
+      <div id="amazonPreview" class="support-preview" hidden>
+        <div class="support-preview-info">
+          <span id="amazonPreviewStatus" class="support-preview-badge">Link de apoio pronto</span>
+          <p id="amazonPreviewNote" class="support-preview-note">Link direto com seu apoio ativado na Amazon Brasil.</p>
+          <code id="amazonPreviewUrl" class="support-preview-url"></code>
+        </div>
+        <div class="support-preview-actions">
+          <a id="amazonPreviewOpen" class="btn btn-plum" href="/api/amazon/go?shortcut=deals" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+          <button id="amazonPreviewCopy" class="btn btn-outline" type="button">Copiar link</button>
+          <a id="amazonPreviewWa" class="btn btn-outline wa-wide" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        </div>
+      </div>
+      <div class="support-shortcuts-wrap">
+        <span class="support-shortcuts-label">Atalhos na Amazon:</span>
+        <div id="amazonShortcuts" class="support-shortcuts" aria-label="Atalhos na Amazon"></div>
+      </div>
+    </section>
+
+    <section id="panelShopee" class="support-panel" role="tabpanel" aria-labelledby="tabShopee" hidden>
+      <form id="shopeeForm" class="support-form">
+        <label class="support-input-wrap" for="shopeeQuery">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="shopeeQuery" type="search" placeholder="Produto ou link da Shopee (ex.: shopee.com.br/... ou s.shopee.com.br/...)" aria-label="Buscar ou converter link da Shopee Brasil para apoiar o Achô" autocomplete="off" enterkeyhint="search">
+        </label>
+        <div class="support-form-actions">
+          <button id="shopeeGo" class="btn btn-plum" type="submit">Abrir na Shopee <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
+          <button id="shopeeConvert" class="btn btn-outline" type="button">Gerar link de apoio</button>
+          <button id="shopeeCopy" class="btn btn-outline" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg><span>Copiar link</span></button>
+          <button id="shopeeShare" class="btn btn-outline" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span>Compartilhar</span></button>
+        </div>
+      </form>
+      <div id="shopeePreview" class="support-preview" hidden>
+        <div class="support-preview-info">
+          <span id="shopeePreviewStatus" class="support-preview-badge">Link de apoio pronto</span>
+          <p id="shopeePreviewNote" class="support-preview-note">Link direto com seu apoio ativado na Shopee Brasil.</p>
+          <code id="shopeePreviewUrl" class="support-preview-url"></code>
+        </div>
+        <div class="support-preview-actions">
+          <a id="shopeePreviewOpen" class="btn btn-plum" href="/api/shopee/go?shortcut=deals" target="_blank" rel="noopener noreferrer sponsored">Comprar apoiando o Achô <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+          <button id="shopeePreviewCopy" class="btn btn-outline" type="button">Copiar link</button>
+          <a id="shopeePreviewWa" class="btn btn-outline wa-wide" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        </div>
+      </div>
+      <div class="support-shortcuts-wrap">
+        <span class="support-shortcuts-label">Atalhos na Shopee:</span>
+        <div id="shopeeShortcuts" class="support-shortcuts" aria-label="Atalhos na Shopee"></div>
+      </div>
+    </section>
+
+    <p class="support-modal-disclosure">Transparência: ao comprar por um link gerado aqui, o Achô pode receber uma comissão de afiliado da loja, sem nenhum acréscimo no valor pago por você.</p>
+  </div>
 </dialog>
 </body>
 </html>

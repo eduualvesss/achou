@@ -1,4 +1,4 @@
-export const shareableStores=['Amazon','Samsung','Motorola','Acer','Electrolux','Polishop','Oster','Philco','KaBuM!','Americanas','Mercado Livre','Shopee','AliExpress','Magalu','Casas Bahia','Netshoes'];
+export const shareableStores=['Amazon','Samsung','Motorola','Acer','Electrolux','Polishop','Oster','Philco','KaBuM!','Americanas','Mercado Livre','Shopee','AliExpress','Magalu','Casas Bahia','Netshoes','Lomadee','PromoFarma','Friopeças','Soulier','Malwee','Renner','Riachuelo','Nike','Centauro','Carrefour','Growth Suplementos','Drogasil','O Boticário','Natura'];
 export const shops=['Amazon','Shopee','Mercado Livre','Magalu'];
 export const categories=['Tecnologia','Informática','Computadores','Celulares e smartphones','Games','Eletrodomésticos','Casa e decoração','Áudio e vídeo','Moda','Beleza','Esporte e lazer','Ferramentas','Outros'];
 export const risks=['BAIXO','MODERADO','ALTO','INDETERMINADO'];
@@ -54,7 +54,7 @@ function matchSearchToken(haystack,token){
 export function matchesSearchQuery(o,rawQuery){
   const qNorm=norm(rawQuery).replace(/\s+/g,' ');
   if(!qNorm)return true;
-  const haystack=norm(`${o.title} ${o.store} ${o.category} ${o.couponCode||''} ${o.campaignBadge||''}`);
+  const haystack=norm(`${o.title} ${o.store} ${o.category} ${o.couponCode||''}`);
   if(haystack.includes(qNorm))return true;
   const canonical=normalizeStoreSearchTerm(qNorm);
   if(canonical&&canonical!==qNorm&&haystack.includes(canonical))return true;
@@ -76,7 +76,7 @@ export function searchRelevance(o,rawQuery){
   const qNorm=norm(rawQuery).replace(/\s+/g,' ');
   if(!qNorm)return 0;
   const titleNorm=norm(o.title);
-  const metaNorm=norm(`${o.store} ${o.category} ${o.couponCode||''} ${o.campaignBadge||''}`);
+  const metaNorm=norm(`${o.store} ${o.category} ${o.couponCode||''}`);
   const canonical=normalizeStoreSearchTerm(qNorm);
   const tokens=searchTokens(canonical);
   let score=0;
@@ -90,7 +90,6 @@ export function searchRelevance(o,rawQuery){
   }
   if(tokens.length>0&&matched===tokens.length)score+=5;
   if(score===0&&matchesSearchQuery(o,rawQuery))score=1;
-  if(score>0&&o.campaignBadge==='12.12')score+=2;
   return score;
 }
 
@@ -123,14 +122,13 @@ export function filterOffers(items,f={},now=Date.now()){
     return true;
   });
   const sort=f.sort||'recent';
-  const campRank=o=>(o.campaignBadge==='12.12'?1:0);
   return result.sort((a,b)=>{
     if(f.q&&(!f.sort||f.sort==='recent'||f.sort==='relevance'))return (searchRelevance(b,f.q)-searchRelevance(a,f.q))||(b.heat-a.heat)||(Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
     if(sort==='price'||sort==='price_asc')return (a.price-b.price)||(b.heat-a.heat);
     if(sort==='price_desc')return (b.price-a.price)||(b.heat-a.heat);
     if(sort==='discount')return (discount(b)-discount(a))||(b.heat-a.heat);
-    if(sort==='score'||sort==='heat'||sort==='destaque')return (campRank(b)-campRank(a))||(b.heat-a.heat)||(Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
-    return (campRank(b)-campRank(a))||(Date.parse(b.updatedAt)-Date.parse(a.updatedAt))||(b.heat-a.heat);
+    if(sort==='score'||sort==='heat'||sort==='destaque')return (b.heat-a.heat)||(Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
+    return (Date.parse(b.updatedAt)-Date.parse(a.updatedAt))||(b.heat-a.heat);
   });
 }
 
@@ -153,13 +151,17 @@ const cautions={MODERADO:'Vale conferir as avaliações do vendedor antes de fec
 
 const compact=n=>new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1}).format(n);
 
+export function isRareLowestPrice(o){
+  return Boolean(o&&o.discountVerified&&o.lowestPrice90d>0&&o.price<=o.lowestPrice90d&&o.medianPrice30d>0&&o.price<=o.medianPrice30d*0.9);
+}
+
 /* Campos extras opcionais usados quando a API os fornece (ver src/adapter.mjs):
    lowestPrice90d, realDiscount, discountVerified, couponCode, stock, freeShipping,
    officialStore, rating, reviews, sold, pixPrice, installment, international, importTax. */
 export function pitch(o){
   const d=discount(o),save=savings(o),seed=seedOf(o.id),type=plain(o.type);
   let headline;
-  if(o.lowestPrice90d>0&&o.price<=o.lowestPrice90d)headline='Menor preço dos últimos 90 dias!';
+  if(isRareLowestPrice(o))headline='Menor preço dos últimos 90 dias!';
   else if(o.discountVerified&&o.realDiscount>=10)headline=`Desconto real de ${Math.round(o.realDiscount)}%, confirmado pelo histórico`;
   else if(d>=50)headline=choose([`Despencou ${d}%!`,`Pela metade ou menos: −${d}%`,`Preço lá embaixo: −${d}%`],seed);
   else if(d>=30)headline=choose([`Baixou ${d}%, vale a olhada`,`${d}% mais barato agora`,`Desconto de respeito: −${d}%`],seed);

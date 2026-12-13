@@ -531,8 +531,8 @@ class OfferQualityFilterEngineTest {
     @Test
     void deveExigirImagemHttpsParaShopeeEPontuarVendedorPreferido() {
         UnifiedOfferDto shopeeNoImg = new UnifiedOfferDto(
-                "shp-no-img", RetailerId.SHOPEE, "SHOPEE_CURATED_12_12", DataSourceMode.REAL,
-                "9988", null, null, "Fone 12.12 Sem Imagem",
+                "shp-no-img", RetailerId.SHOPEE, "SHOPEE_CURATED", DataSourceMode.REAL,
+                "9988", null, null, "Fone Sem Imagem",
                 "https://shopee.com.br/product/1/9988", "https://s.shopee.com.br/9988",
                 null,
                 new UnifiedOfferDto.Pricing("BRL", new BigDecimal("49.90"), new BigDecimal("99.90"),

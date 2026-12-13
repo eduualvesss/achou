@@ -437,10 +437,6 @@ public class ShopeeConnector extends AbstractRetailerConnector {
         return wrapWithSiteStripeIfConfigured("https://shopee.com.br/m/shopee-oficial");
     }
 
-    public String buildSiteStripe1212Url() {
-        return wrapWithSiteStripeIfConfigured("https://shopee.com.br/m/12-12");
-    }
-
     public String buildSiteStripeDailyDealsUrl() {
         return wrapWithSiteStripeIfConfigured("https://shopee.com.br/m/ofertas-do-dia");
     }
@@ -787,7 +783,7 @@ public class ShopeeConnector extends AbstractRetailerConnector {
                 stock != null && stock.inStock()
         );
 
-        String connectorSource = isCampaign1212Tag(req.campaignTag()) ? "SHOPEE_CURATED_12_12" : "SHOPEE_CURATED";
+        String connectorSource = "SHOPEE_CURATED";
 
         return new UnifiedOffer(
                 UUID.randomUUID().toString(),
@@ -1091,14 +1087,6 @@ public class ShopeeConnector extends AbstractRetailerConnector {
                 .replaceAll("\\bmouse\\s*pads?\\b", "mousepad")
                 .replaceAll("\\btvs\\b", "smart tv")
                 .trim();
-    }
-
-    private static boolean isCampaign1212Tag(String tag) {
-        if (!notBlank(tag)) {
-            return false;
-        }
-        String norm = tag.trim().toLowerCase(Locale.ROOT);
-        return norm.contains("12.12") || norm.contains("12_12") || norm.contains("1212");
     }
 
     private static boolean matchesCuratedItem(ShopeeAffiliateOfferRequest item, String normalizedQuery) {

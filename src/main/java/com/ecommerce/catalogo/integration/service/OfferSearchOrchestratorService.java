@@ -1,6 +1,7 @@
 package com.ecommerce.catalogo.integration.service;
 
 import com.ecommerce.catalogo.controller.dto.AmazonSiteStripeOfferRequest;
+import com.ecommerce.catalogo.controller.dto.MercadoLivreAffiliateOfferRequest;
 import com.ecommerce.catalogo.controller.dto.ShopeeAffiliateOfferRequest;
 import com.ecommerce.catalogo.exception.RecursoNaoEncontradoException;
 import com.ecommerce.catalogo.exception.RegraDeNegocioException;
@@ -8,6 +9,7 @@ import com.ecommerce.catalogo.integration.config.IntegrationProperties;
 import com.ecommerce.catalogo.integration.connector.ConnectorRegistry;
 import com.ecommerce.catalogo.integration.connector.RetailerConnector;
 import com.ecommerce.catalogo.integration.connector.impl.AmazonConnector;
+import com.ecommerce.catalogo.integration.connector.impl.MercadoLivreConnector;
 import com.ecommerce.catalogo.integration.connector.impl.ShopeeConnector;
 import com.ecommerce.catalogo.integration.exception.ConnectorConfigurationException;
 import com.ecommerce.catalogo.integration.filter.FilterDispatchOutcome;
@@ -198,7 +200,6 @@ public class OfferSearchOrchestratorService {
         resp.put("flashSaleUrl", shopee.buildSiteStripeFlashSaleUrl());
         resp.put("couponsUrl", shopee.buildSiteStripeCouponsUrl());
         resp.put("officialStoreUrl", shopee.buildSiteStripeOfficialStoreUrl());
-        resp.put("campaign1212Url", shopee.buildSiteStripe1212Url());
         resp.put("dailyDealsUrl", shopee.buildSiteStripeDailyDealsUrl());
         resp.put("affiliatePortalUrl", ShopeeConnector.AFFILIATE_CUSTOM_LINK_PORTAL_URL);
         resp.put("affiliateAttributionIncluded", shopee.hasAffiliateId());
@@ -241,7 +242,7 @@ public class OfferSearchOrchestratorService {
 
         for (int i = 0; i < requests.size(); i++) {
             ShopeeAffiliateOfferRequest req = requests.get(i);
-            String reason = validateShopee1212Quality(req);
+            String reason = validateShopeeCuratedQuality(req);
             if (reason != null) {
                 rejectedItems.add(Map.of(
                         "index", i,
@@ -283,7 +284,7 @@ public class OfferSearchOrchestratorService {
         return resp;
     }
 
-    private static String validateShopee1212Quality(ShopeeAffiliateOfferRequest req) {
+    private static String validateShopeeCuratedQuality(ShopeeAffiliateOfferRequest req) {
         if (req == null) {
             return "PAYLOAD_NULO";
         }
@@ -315,6 +316,77 @@ public class OfferSearchOrchestratorService {
             return shp;
         }
         throw new RegraDeNegocioException("Conector Shopee não disponível");
+    }
+
+    public Map<String, Object> submitMercadoLivreManualOffer(MercadoLivreAffiliateOfferRequest req) {
+        MercadoLivreConnector ml = requireMercadoLivreConnector();
+        String correlationId = UUID.randomUUID().toString();
+        UnifiedOffer offer = ml.buildCuratedOffer(req);
+        ml.registerRuntimeOffers(List.of(req));
+        boolean dispatch = req.sendToFilter() == null || req.sendToFilter();
+        FilterDispatchOutcome outcome = dispatch
+                ? filterServiceClient.dispatchBatch(List.of(offer), correlationId)
+                : new FilterDispatchOutcome("SKIPPED_BY_REQUEST", null, 0, null, null, null, null);
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("correlationId", correlationId);
+        resp.put("retailer", RetailerId.MERCADO_LIVRE.name());
+        resp.put("offer", offer);
+        resp.put("filterDispatch", outcome);
+        return resp;
+    }
+
+    public Map<String, Object> submitMercadoLivreManualBatch(List<MercadoLivreAffiliateOfferRequest> requests) {
+        if (requests == null || requests.isEmpty()) {
+            throw new RegraDeNegocioException("Lista de ofertas Mercado Livre vazia");
+        }
+        if (requests.size() > 100) {
+            throw new RegraDeNegocioException("Lote Mercado Livre excede o máximo de 100 itens");
+        }
+        MercadoLivreConnector ml = requireMercadoLivreConnector();
+        String correlationId = UUID.randomUUID().toString();
+        List<UnifiedOffer> acceptedOffers = new ArrayList<>();
+        List<MercadoLivreAffiliateOfferRequest> acceptedRequests = new ArrayList<>();
+        List<Map<String, Object>> rejectedItems = new ArrayList<>();
+
+        for (int i = 0; i < requests.size(); i++) {
+            MercadoLivreAffiliateOfferRequest req = requests.get(i);
+            try {
+                UnifiedOffer offer = ml.buildCuratedOffer(req);
+                acceptedOffers.add(offer);
+                acceptedRequests.add(req);
+            } catch (RegraDeNegocioException ex) {
+                rejectedItems.add(Map.of(
+                        "index", i,
+                        "externalId", req != null && req.externalId() != null ? req.externalId() : "",
+                        "title", req != null && req.title() != null ? req.title() : "",
+                        "reason", ex.getMessage()
+                ));
+            }
+        }
+        if (!acceptedRequests.isEmpty()) {
+            ml.registerRuntimeOffers(acceptedRequests);
+        }
+        FilterDispatchOutcome outcome = acceptedOffers.isEmpty()
+                ? new FilterDispatchOutcome("SKIPPED_EMPTY", null, 0, null, null, null, null)
+                : filterServiceClient.dispatchBatch(acceptedOffers, correlationId);
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("correlationId", correlationId);
+        resp.put("totalReceived", requests.size());
+        resp.put("accepted", acceptedOffers.size());
+        resp.put("rejected", rejectedItems.size());
+        resp.put("rejectedItems", rejectedItems);
+        resp.put("filterDispatch", outcome);
+        return resp;
+    }
+
+    private MercadoLivreConnector requireMercadoLivreConnector() {
+        RetailerConnector connector = connectorRegistry.getRequired(RetailerId.MERCADO_LIVRE);
+        if (connector instanceof MercadoLivreConnector ml) {
+            return ml;
+        }
+        throw new RegraDeNegocioException("Conector Mercado Livre não disponível");
     }
 
     private ConnectorTaskResult executeSingleConnector(RetailerConnector connector, SearchCriteria criteria) {
@@ -412,9 +484,6 @@ public class OfferSearchOrchestratorService {
 
     private static int shopeePriorityRank(UnifiedOffer offer) {
         int score = 0;
-        if (offer.connectorSource() != null && offer.connectorSource().contains("12_12")) {
-            score += 4;
-        }
         if (offer.coupon() != null && (offer.coupon().code() != null || offer.coupon().discountValue() != null)) {
             score += 2;
         }

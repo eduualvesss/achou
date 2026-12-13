@@ -50,14 +50,6 @@ const directDb = createDirectOffersReader(process.env);
 const cacheMs = Math.max(0, Number(process.env.CACHE_MS ?? 30000)); // evita polling excessivo mantendo dados frescos
 const staleMaxMs = Math.max(cacheMs, Number(process.env.STALE_MAX_MS ?? 180000)); // 3 min stale-while-revalidate
 const freshnessHours = Math.max(1, Number(process.env.VITRINE_FRESHNESS_HOURS ?? 24) || 24);
-function isShopeeCampaign1212Active(env = process.env) {
-  const raw = String(env.SHOPEE_CAMPAIGN_1212 ?? 'auto').trim().toLowerCase();
-  if (raw === 'true' || raw === '1') return true;
-  if (raw === 'false' || raw === '0') return false;
-  const brNow = new Date(Date.now() - 3 * 3600_000);
-  return brNow.getUTCMonth() === 11 && brNow.getUTCDate() >= 11 && brNow.getUTCDate() <= 13;
-}
-const shopeeCampaign1212 = isShopeeCampaign1212Active(process.env);
 
 const routes = {'/': 'index.html', '/app.js': 'app.js', '/domain.js': 'domain.js', '/style.css': 'style.css'};
 const types = {html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', png: 'image/png'};
@@ -118,7 +110,7 @@ async function fetchDirectDatabase() {
   const fetchedAt = new Date().toISOString();
   const rows = await directDb.fetchApprovedOffers(2000);
   if (!Array.isArray(rows)) return null;
-  const result = normalizeOffers(rows, fetchedAt, {freshnessHours, shopeeCampaign1212});
+  const result = normalizeOffers(rows, fetchedAt, {freshnessHours});
   if (!result) throw Error('contrato: resposta direta do banco inválida');
   return {status: 200, body: {mode: 'live', source: 'direct-db', fetchedAt, freshnessHours, amazon: publicAmazonConfig, shopee: publicShopeeConfig, ...result}};
 }
@@ -163,7 +155,7 @@ async function fetchUpstream(queryParams = null) {
     2,
   );
   if (!response.ok) throw Error('upstream HTTP ' + response.status);
-  const result = normalizeOffers(await response.json(), fetchedAt, {freshnessHours, shopeeCampaign1212});
+  const result = normalizeOffers(await response.json(), fetchedAt, {freshnessHours});
   if (!result) throw Error('contrato: nenhuma lista de ofertas na resposta');
   if (result.rejected) console.warn(`Achô: ${result.rejected} registro(s) ignorado(s) por dados incompletos ou inválidos.`);
   if (!result.offers.length && result.rejected) throw Error('contrato: nenhum registro válido');

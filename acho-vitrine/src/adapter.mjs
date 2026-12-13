@@ -79,7 +79,7 @@ export function parseMoney(v) {
 }
 
 // Identificadores de RetailerId do back-end → nome curto exibido na vitrine.
-const retailers = {SHOPEE: 'Shopee', ALIEXPRESS: 'AliExpress', MERCADO_LIVRE: 'Mercado Livre', MERCADOLIVRE: 'Mercado Livre', AMAZON: 'Amazon', MAGALU: 'Magalu', MAGAZINE_LUIZA: 'Magalu', KABUM: 'KaBuM!', CASAS_BAHIA: 'Casas Bahia', AMERICANAS: 'Americanas', NETSHOES: 'Netshoes', SAMSUNG: 'Samsung', MOTOROLA: 'Motorola', ACER: 'Acer', ELECTROLUX: 'Electrolux', POLISHOP: 'Polishop', OSTER: 'Oster', PHILCO: 'Philco'};
+const retailers = {SHOPEE: 'Shopee', ALIEXPRESS: 'AliExpress', MERCADO_LIVRE: 'Mercado Livre', MERCADOLIVRE: 'Mercado Livre', AMAZON: 'Amazon', MAGALU: 'Magalu', MAGAZINE_LUIZA: 'Magalu', KABUM: 'KaBuM!', CASAS_BAHIA: 'Casas Bahia', AMERICANAS: 'Americanas', NETSHOES: 'Netshoes', SAMSUNG: 'Samsung', MOTOROLA: 'Motorola', ACER: 'Acer', ELECTROLUX: 'Electrolux', POLISHOP: 'Polishop', OSTER: 'Oster', PHILCO: 'Philco', LOMADEE: 'Lomadee'};
 export function storeName(v) {
   const t = text(v);
   if (!t) return undefined;
@@ -271,7 +271,7 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = 
   const originalRaw = pick(raw, ['originalPrice', 'pricing.originalPrice', 'precoOriginal', 'preco_original', 'precoAntigo', 'precoDe', 'valorOriginal', 'oldPrice', 'listPrice']);
   let title = text(pick(raw, ['title', 'titulo', 'nome', 'name', 'produto', 'product']));
   if (title && sandbox) title = title.replace(/^\[SANDBOX\]\s*/i, '');
-  const store = storeName(pick(raw, ['store', 'loja', 'retailer', 'idLoja', 'marketplace', 'site']));
+  let store = storeName(pick(raw, ['store', 'loja', 'retailer', 'idLoja', 'marketplace', 'site']));
   const externalId = text(pick(raw, ['externalId', 'idExterno']));
   const rawId = pick(raw, ['id', 'internalId', 'codigo', '_id', 'uuid']);
   const couponCode = text(pick(raw, ['couponCode', 'coupon.code', 'codigoCupom', 'cupom']));
@@ -306,6 +306,9 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = 
     siteStripe: isSiteStripe || undefined,
   };
   for (const k of Object.keys(x)) if (x[k] === undefined) delete x[k];
+  if (store === 'Lomadee' && x.seller) {
+    store = x.seller;
+  }
 
   const explicitRisk = pick(raw, ['risk', 'risco', 'nivelRisco', 'nivel_risco', 'riskLevel']);
   const derived = deriveRisk(status, x);
@@ -329,11 +332,6 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = 
     ? explicitBadge
     : computeFreshnessBadge({createdAt, updatedAt, nowMs, freshnessHours});
 
-  const explicitCampaignBadge = text(pick(raw, ['campaignBadge', 'campaignTag', 'seloCampanha']));
-  const has1212Tag = (connectorSource && (connectorSource.includes('12_12') || connectorSource.includes('1212')))
-    || explicitCampaignBadge === '12.12'
-    || (store === 'Shopee' && (/\b12[.\-/]12\b/i.test(`${title || ''} ${couponCode || ''}`) || options.shopeeCampaign1212 === true));
-  const campaignBadge = has1212Tag ? '12.12' : undefined;
   const rawImageUrl = text(pick(raw, ['imageUrl', 'urlImagem', 'imagem', 'imagemUrl', 'image', 'thumbnail', 'foto'])) ?? null;
   const imageUrl = (store === 'Shopee' && rawImageUrl) ? (normalizeShopeeImageUrl(rawImageUrl) ?? rawImageUrl) : rawImageUrl;
 
@@ -353,7 +351,6 @@ export function adaptOffer(raw, fetchedAt = new Date().toISOString(), options = 
     updatedAt,
     expiresAt: isoDate(pick(raw, ['expiresAt', 'timestamps.expiresAt', 'expiraEm', 'validade', 'dataExpiracao', 'expires_at'])) ?? null,
     freshnessBadge,
-    ...(campaignBadge ? {campaignBadge} : {}),
     inStock: inStockVal !== undefined ? inStockVal : true,
     url: text(pick(raw, ['url', 'urlAffiliate', 'urlAfiliado', 'urlOriginal', 'link', 'linkLoja', 'urlProduto', 'productUrl'])) ?? null,
     imageUrl,

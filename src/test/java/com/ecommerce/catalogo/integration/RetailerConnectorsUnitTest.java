@@ -775,7 +775,7 @@ class RetailerConnectorsUnitTest {
                 null,
                 "12.12"
         );
-        assertThat(connector.buildSiteStripeOffer(req1212).connectorSource()).isEqualTo("AMAZON_SITESTRIPE_12_12");
+        assertThat(connector.buildSiteStripeOffer(req1212).connectorSource()).isEqualTo("AMAZON_SITESTRIPE");
     }
 
     @Test
@@ -1525,7 +1525,7 @@ class RetailerConnectorsUnitTest {
     }
 
     @Test
-    void shopeeConnectorDeveNormalizarImagensEReconhecerCampanha1212EReputacaoPreferido() {
+    void shopeeConnectorDeveNormalizarImagensEReputacaoPreferidoSemRotulo1212() {
         assertThat(ShopeeConnector.normalizeShopeeImageUrl("br-11134207-820l8-ms0du9lcw8p1d3"))
                 .isEqualTo("https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3");
         assertThat(ShopeeConnector.normalizeShopeeImageUrl("/file/br-11134207-820l8-ms0du9lcw8p1d3_tn"))
@@ -1544,11 +1544,11 @@ class RetailerConnectorsUnitTest {
                 properties, resilience, normalizer, deduplicator, fixedClock, RestClient.builder(), objectMapper);
 
         Instant future = fixedClock.instant().plusSeconds(3600);
-        UnifiedOffer promo1212 = connector.buildCuratedOffer(new ShopeeAffiliateOfferRequest(
+        UnifiedOffer promoCurated = connector.buildCuratedOffer(new ShopeeAffiliateOfferRequest(
                 "https://shopee.com.br/product/1242044379/99887766",
                 null,
                 "99887766",
-                "Oferta 12.12 Shopee",
+                "Oferta Curada Shopee",
                 new BigDecimal("49.90"),
                 new BigDecimal("99.90"),
                 "http://cf.shopee.com.br/file/br-11134207-820l8-ms0du9lcw8p1d3_tn",
@@ -1566,8 +1566,8 @@ class RetailerConnectorsUnitTest {
                 500,
                 fixedClock.instant(),
                 future,
-                "SHOPEE1212",
-                "Cupom 12.12",
+                "SHOPEECUPOM",
+                "Cupom Shopee",
                 new BigDecimal("10.00"),
                 "FIXED",
                 future,
@@ -1576,10 +1576,10 @@ class RetailerConnectorsUnitTest {
                 "PREFERRED"
         ));
 
-        assertThat(promo1212.connectorSource()).isEqualTo("SHOPEE_CURATED_12_12");
-        assertThat(promo1212.imageUrl())
+        assertThat(promoCurated.connectorSource()).isEqualTo("SHOPEE_CURATED");
+        assertThat(promoCurated.imageUrl())
                 .isEqualTo("https://down-br.img.susercontent.com/file/br-11134207-820l8-ms0du9lcw8p1d3");
-        assertThat(promo1212.seller().reputationLevel()).isEqualTo("PREFERRED");
+        assertThat(promoCurated.seller().reputationLevel()).isEqualTo("PREFERRED");
     }
 }
 
